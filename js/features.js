@@ -419,13 +419,14 @@ function decodeImport() {
 function importSheet() {
   const x = importData, days = Object.keys(x.days || {}).sort();
   const work = days.filter(d => x.days[d].in).length, ex = days.filter(d => x.days[d].exempt).length;
-  const range = [...days, ...(x.sick || [])].sort();
+  const range = [...days, ...(x.sick || []), ...(x.emergency || [])].sort();
   const diff = days.filter(d => { const o = S.days[d]; return o && (o.in || o.out) && (o.in !== x.days[d].in || o.out !== x.days[d].out); }).length;
   openSheet(`<h2>📥 ${t('importTitle')}</h2>
     <p class="muted sm">${range.length ? `${fmtShort(range[0])} – ${fmtShort(range[range.length - 1])} ${range[range.length - 1].slice(0, 4)}` : ''}</p>
     <section class="plan-card stack sm-gap">
       <div class="row-between"><span>${t('importWork')}</span><b>${daysCount(work)}</b></div>
       <div class="row-between"><span>${t('importSick')}</span><b>${daysCount((x.sick || []).length)}</b></div>
+      ${(x.emergency || []).length ? `<div class="row-between"><span>${t('importEmergency')}</span><b>${daysCount(x.emergency.length)}</b></div>` : ''}
       <div class="row-between"><span>${t('importPerms')}</span><b>${(x.perms || []).length}</b></div>
       <div class="row-between"><span>${t('importExempt')}</span><b>${daysCount(ex)}</b></div>
     </section>
@@ -443,8 +444,13 @@ FEATURE_ACTIONS.importDo = () => {
     if (v.exempt) { o.exempt = true; o.note = v.note || ''; } else { delete o.exempt; delete o.note; }
     S.days[d] = o;
   });
-  (x.sick || []).forEach(d => {
-    if (!S.leaves.some(l => d >= l.from && d <= l.to)) S.leaves.push({ id: uid(), type: 'sick', from: d, to: d, src: 'csc' });
+  ['sick', 'emergency'].forEach(type => {
+    const ds = (x[type] || []).filter(d => !S.leaves.some(l => d >= l.from && d <= l.to)).sort();
+    let cur = null;
+    ds.forEach(d => {
+      if (cur && addDays(cur.to, 1) === d) cur.to = d;
+      else { cur = { id: uid(), type, from: d, to: d, src: 'csc' }; S.leaves.push(cur); }
+    });
   });
   (x.perms || []).forEach(p => {
     if (S.perms.some(q => q.date === p.date && q.kind === p.kind)) return;
