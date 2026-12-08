@@ -121,7 +121,7 @@ function permMinutes(kind, date, a, b) {
 
 function dayDeductions(date) {
   const d = S.days[date], sh = shiftOf(group(), date), res = [];
-  if (!d || !isWorkShift(sh)) return res;
+  if (!d || d.exempt || !isWorkShift(sh)) return res;
   if (d.in && !arrivalPerm(date)) { const e = evalEntry(sh, d.in); if (e && e.late > 0) res.push({ kind: 'late', minutes: e.late, src: d.inSrc || 'late' }); }
   if (!attExempt(date)) {
     if (d.att) { const a = evalAttendance(sh, d.att); if (a.penalty) res.push({ kind: 'att', minutes: a.penalty, src: d.attSrc || 'late' }); }

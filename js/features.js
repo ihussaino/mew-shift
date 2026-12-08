@@ -401,3 +401,65 @@ FEATURE_ACTIONS.adminDelete = async v => {
   try { await fetch(PUSH_API + '/admin/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, id: Number(v) }) }); } catch (e) { /* */ }
   loadAdminList();
 };
+
+/* =========================================================
+   استيراد بيانات الديوان من رابط خاص (#import=…)
+   البيانات داخل الرابط نفسه ولا تُرفع لأي مكان غير حساب المستخدم.
+   ========================================================= */
+let importData = null;
+function decodeImport() {
+  const m = location.hash.match(/^#import=([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  try {
+    const b = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = Uint8Array.from(b, c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) { return null; }
+}
+function importSheet() {
+  const x = importData, days = Object.keys(x.days || {}).sort();
+  const work = days.filter(d => x.days[d].in).length, ex = days.filter(d => x.days[d].exempt).length;
+  const range = [...days, ...(x.sick || [])].sort();
+  const diff = days.filter(d => { const o = S.days[d]; return o && (o.in || o.out) && (o.in !== x.days[d].in || o.out !== x.days[d].out); }).length;
+  openSheet(`<h2>📥 ${t('importTitle')}</h2>
+    <p class="muted sm">${range.length ? `${fmtShort(range[0])} – ${fmtShort(range[range.length - 1])} ${range[range.length - 1].slice(0, 4)}` : ''}</p>
+    <section class="plan-card stack sm-gap">
+      <div class="row-between"><span>${t('importWork')}</span><b>${daysCount(work)}</b></div>
+      <div class="row-between"><span>${t('importSick')}</span><b>${daysCount((x.sick || []).length)}</b></div>
+      <div class="row-between"><span>${t('importPerms')}</span><b>${(x.perms || []).length}</b></div>
+      <div class="row-between"><span>${t('importExempt')}</span><b>${daysCount(ex)}</b></div>
+    </section>
+    ${diff ? `<div class="perm-preview bad">${t('importDiff').replace('{n}', diff)}</div>` : ''}
+    ${typeof Cloud !== 'undefined' && !Cloud.user ? `<div class="perm-preview bad">${t('importNoAccount')}</div>` : ''}
+    <div class="grid2"><button type="button" class="btn" data-act="importCancel">${t('cancel')}</button><button type="button" class="btn primary" data-act="importDo">${t('importDo')}</button></div>`);
+}
+FEATURE_ACTIONS.importCancel = () => { importData = null; history.replaceState(null, '', location.pathname); closeSheet(); };
+FEATURE_ACTIONS.importDo = () => {
+  const x = importData; if (!x) return;
+  Object.entries(x.days || {}).forEach(([d, v]) => {
+    const o = S.days[d] || {};
+    ['in', 'att', 'out'].forEach(k => { if (v[k]) o[k] = v[k]; else delete o[k]; });
+    delete o.attMissed;
+    if (v.exempt) { o.exempt = true; o.note = v.note || ''; } else { delete o.exempt; delete o.note; }
+    S.days[d] = o;
+  });
+  (x.sick || []).forEach(d => {
+    if (!S.leaves.some(l => d >= l.from && d <= l.to)) S.leaves.push({ id: uid(), type: 'sick', from: d, to: d, src: 'csc' });
+  });
+  (x.perms || []).forEach(p => {
+    if (S.perms.some(q => q.date === p.date && q.kind === p.kind)) return;
+    const min = permMinutes(p.kind, p.date, p.from);
+    if (min > 0) S.perms.push({ id: uid(), date: p.date, kind: p.kind, minutes: min, from: p.from, to: hm(exitRelOf(p.date)), src: 'csc' });
+  });
+  save(); importData = null; history.replaceState(null, '', location.pathname);
+  closeSheet(); render(); toast(t('importDone'));
+};
+function checkImport() {
+  if (SPECIAL_PAGE) return;
+  const x = decodeImport();
+  if (!x) return;
+  if (!S.settings.group) { toast(t('importNeedGroup'), true); return; }
+  importData = x; setTimeout(importSheet, 600);
+}
+window.addEventListener('load', () => setTimeout(checkImport, 300));
+window.addEventListener('hashchange', checkImport);
