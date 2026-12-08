@@ -407,25 +407,27 @@ FEATURE_ACTIONS.adminDelete = async v => {
    البيانات داخل الرابط نفسه ولا تُرفع لأي مكان غير حساب المستخدم.
    ========================================================= */
 let importData = null;
-function decodeImport() {
-  const m = location.hash.match(/^#import=([A-Za-z0-9_-]+)/);
+async function decodeImport() {
+  const m = location.hash.match(/^#import(z?)=([A-Za-z0-9_-]+)/);
   if (!m) return null;
   try {
-    const b = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
-    const bytes = Uint8Array.from(b, c => c.charCodeAt(0));
+    const b = atob(m[2].replace(/-/g, '+').replace(/_/g, '/'));
+    let bytes = Uint8Array.from(b, c => c.charCodeAt(0));
+    if (m[1]) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch (e) { return null; }
 }
 function importSheet() {
   const x = importData, days = Object.keys(x.days || {}).sort();
   const work = days.filter(d => x.days[d].in).length, ex = days.filter(d => x.days[d].exempt).length;
-  const range = [...days, ...(x.sick || []), ...(x.emergency || [])].sort();
+  const range = [...days, ...(x.sick || []), ...(x.emergency || []), ...(x.annual || [])].sort();
   const diff = days.filter(d => { const o = S.days[d]; return o && (o.in || o.out) && (o.in !== x.days[d].in || o.out !== x.days[d].out); }).length;
   openSheet(`<h2>📥 ${t('importTitle')}</h2>
     <p class="muted sm">${range.length ? `${fmtShort(range[0])} – ${fmtShort(range[range.length - 1])} ${range[range.length - 1].slice(0, 4)}` : ''}</p>
     <section class="plan-card stack sm-gap">
       <div class="row-between"><span>${t('importWork')}</span><b>${daysCount(work)}</b></div>
       <div class="row-between"><span>${t('importSick')}</span><b>${daysCount((x.sick || []).length)}</b></div>
+      ${(x.annual || []).length ? `<div class="row-between"><span>${t('importAnnual')}</span><b>${daysCount(x.annual.length)}</b></div>` : ''}
       ${(x.emergency || []).length ? `<div class="row-between"><span>${t('importEmergency')}</span><b>${daysCount(x.emergency.length)}</b></div>` : ''}
       <div class="row-between"><span>${t('importPerms')}</span><b>${(x.perms || []).length}</b></div>
       <div class="row-between"><span>${t('importExempt')}</span><b>${daysCount(ex)}</b></div>
@@ -446,7 +448,7 @@ FEATURE_ACTIONS.importDo = () => {
     if (v.exempt) { o.exempt = true; o.note = v.note || ''; } else { delete o.exempt; delete o.note; }
     S.days[d] = o;
   });
-  ['sick', 'emergency'].forEach(type => {
+  ['sick', 'emergency', 'annual'].forEach(type => {
     const ds = (x[type] || []).filter(d => !S.leaves.some(l => d >= l.from && d <= l.to)).sort();
     let cur = null;
     ds.forEach(d => {
@@ -465,9 +467,9 @@ FEATURE_ACTIONS.importDo = () => {
   save(); importData = null; history.replaceState(null, '', location.pathname);
   closeSheet(); render(); toast(t('importDone'));
 };
-function checkImport() {
+async function checkImport() {
   if (SPECIAL_PAGE) return;
-  const x = decodeImport();
+  const x = await decodeImport();
   if (!x) return;
   if (!S.settings.group) { toast(t('importNeedGroup'), true); return; }
   importData = x; setTimeout(importSheet, 600);
