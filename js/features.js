@@ -456,7 +456,10 @@ FEATURE_ACTIONS.importDo = () => {
   (x.perms || []).forEach(p => {
     if (S.perms.some(q => q.date === p.date && q.kind === p.kind)) return;
     const min = permMinutes(p.kind, p.date, p.from);
-    if (min > 0) S.perms.push({ id: uid(), date: p.date, kind: p.kind, minutes: min, from: p.from, to: hm(RULES.shifts[myShift(p.date)].end), src: 'csc' });
+    const sh = RULES.shifts[myShift(p.date)];
+    if (min > 0) S.perms.push(p.kind === 'in'
+      ? { id: uid(), date: p.date, kind: 'in', minutes: min, from: hm(sh.start), to: p.from, src: 'csc' }
+      : { id: uid(), date: p.date, kind: p.kind, minutes: min, from: p.from, to: hm(sh.end), src: 'csc' });
   });
   save(); importData = null; history.replaceState(null, '', location.pathname);
   closeSheet(); render(); toast(t('importDone'));
