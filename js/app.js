@@ -82,11 +82,20 @@ function shiftName(s) { return t('shift_' + (s || 'O')); }
 function shiftHours(s) { if (!isWorkShift(s)) return t('restDay'); const sh = RULES.shifts[s]; return `${fmt12(sh.start)} — ${fmt12(sh.end)}`; }
 
 /* ---------- الحسابات ---------- */
-function group() { return S.settings.group; }
+/* سجل المجموعات: لو انتقل الموظف لمجموعة ثانية، كل يوم ينحسب على مجموعته وقتها */
+function groupAt(date) {
+  const h = S.settings.groupHist;
+  if (!h || !h.length) return S.settings.group;
+  let g = h[0].g;
+  for (const e of h) { if (e.from <= date) g = e.g; else break; }
+  return g;
+}
+function group() { return groupAt(todayISO()); }
+function myShift(date) { return shiftOf(groupAt(date), date); }
 
 function activeDate() {
   const td = todayISO(), y = addDays(td, -1);
-  if (nowMin() < 7 * 60 + 30 && shiftOf(group(), y) === 'N') return y;
+  if (nowMin() < 7 * 60 + 30 && myShift(y) === 'N') return y;
   return td;
 }
 /* الدقائق الحالية منسوبة ليوم الشفت (لشفت الليل بعد منتصف الليل) */
@@ -98,19 +107,19 @@ function arrivalPerm(date) { return permsOn(date).find(p => p.kind === 'in') || 
 function leavePerm(date) { return permsOn(date).find(p => p.kind === 'out') || null; }
 /* إذن دخول يمتد بعد نافذة التواجد = لا تُطلب بصمة التواجد */
 function attExempt(date) {
-  const sh = shiftOf(group(), date), p = arrivalPerm(date);
+  const sh = myShift(date), p = arrivalPerm(date);
   return !!p && isWorkShift(sh) && deltaFromStart(sh, parseHM(p.to)) > RULES.attOffsetEnd;
 }
 /* وقت الانصراف المحسوب لليوم (2:30 إذا بصم مبكراً، وإلا نهاية الدوام) بالدقائق المنسوبة لبداية يوم الشفت */
 function exitRelOf(date) {
-  const sh = shiftOf(group(), date), d = S.days[date] || {};
+  const sh = myShift(date), d = S.days[date] || {};
   if (!isWorkShift(sh)) return null;
   if (arrivalPerm(date)) return RULES.shifts[sh].end;
   return d.in ? evalEntry(sh, d.in).exit : RULES.shifts[sh].end;
 }
 /* مدة الاستئذان بالدقائق حسب نوعه */
 function permMinutes(kind, date, a, b) {
-  const sh = shiftOf(group(), date);
+  const sh = myShift(date);
   if (!isWorkShift(sh)) return 0;
   const start = RULES.shifts[sh].start, rel = x => start + deltaFromStart(sh, parseHM(x));
   if (kind === 'in') return a ? rel(a) - start : 0;
@@ -120,7 +129,7 @@ function permMinutes(kind, date, a, b) {
 }
 
 function dayDeductions(date) {
-  const d = S.days[date], sh = shiftOf(group(), date), res = [];
+  const d = S.days[date], sh = myShift(date), res = [];
   if (!d || d.exempt || !isWorkShift(sh)) return res;
   if (d.in && !arrivalPerm(date)) { const e = evalEntry(sh, d.in); if (e && e.late > 0) res.push({ kind: 'late', minutes: e.late, src: d.inSrc || 'late' }); }
   if (!attExempt(date)) {
@@ -175,7 +184,7 @@ function stats(from, to) {
   const end = to < todayISO() ? to : todayISO();
   let scheduled = 0, onLeave = 0;
   for (let d = from; d <= end; d = addDays(d, 1)) {
-    if (isWorkShift(shiftOf(group(), d))) { scheduled++; if (leaveOn(d)) onLeave++; }
+    if (isWorkShift(myShift(d))) { scheduled++; if (leaveOn(d)) onLeave++; }
   }
   const present = scheduled - onLeave;
   const pct = scheduled ? Math.round(present / scheduled * 100) : 0;
@@ -288,7 +297,7 @@ function obFinish() { obActive = false; obStep = 1; save(); view = 'today'; rend
 
 /* ---------- عبارة الترحيب حسب الوقت والشفت ---------- */
 function greeting() {
-  const n = esc(S.settings.name), date = activeDate(), sh = shiftOf(group(), date), lv = leaveOn(date), d = S.days[date] || {};
+  const n = esc(S.settings.name), date = activeDate(), sh = myShift(date), lv = leaveOn(date), d = S.days[date] || {};
   if (lv) return lv.type === 'sick' ? `${t('gSick')} 🤲` : lv.type === 'emergency' ? `${t('gEmergency')} ${n}` : `${t('gAnnual')} ${n} 🌴`;
   if (!isWorkShift(sh)) return `${t('gRest')} ${n} 😌`;
   if (d.out) return `${t('gDone')} 👏`;
@@ -302,7 +311,7 @@ function greeting() {
 function renderToday() {
   if (obActive) return renderOnboarding();
 
-  const date = activeDate(), sh = shiftOf(group(), date), d = S.days[date] || {}, hol = holidayOn(date), lv = leaveOn(date);
+  const date = activeDate(), sh = myShift(date), d = S.days[date] || {}, hol = holidayOn(date), lv = leaveOn(date);
   const ym = todayISO().slice(0, 7), u = monthUsage(ym);
   const permLeft = Math.max(0, RULES.monthlyPermMinutes - u.perm), lateLeft = Math.max(0, RULES.monthlyLateMinutes - u.late);
   const timesLeft = Math.max(0, RULES.monthlyPermTimes - u.permTimes);
@@ -365,7 +374,7 @@ function renderToday() {
       ${balanceCard(t('lateLeft'), lateLeft + ' ' + t('mShort'), t('of') + ' 105', lateLeft / RULES.monthlyLateMinutes, t('renewsOn') + ' 1 ' + monthName(Number(addDays(monthBounds(ym)[1], 1).slice(5, 7))), 'warn')}
     </div>
     <section class="stack"><h3>${t('nextDays')}</h3><div class="grid5">${[1, 2, 3, 4, 5].map(i => {
-      const dd = addDays(todayISO(), i), s = shiftOf(group(), dd), h = holidayOn(dd);
+      const dd = addDays(todayISO(), i), s = myShift(dd), h = holidayOn(dd);
       return `<button type="button" class="mini s-${s}${h ? ' has-hol' : ''}" data-act="openDay" data-v="${dd}"><span>${dayName(dd)}</span><b>${shiftName(s)}</b></button>`;
     }).join('')}</div></section>`;
 
@@ -460,7 +469,7 @@ function balanceCard(title, big, small, ratio, foot, tone) {
     <span class="muted sm center">${foot}</span></section>`;
 }
 function nextWork(date) {
-  for (let i = 1; i <= 6; i++) { const d = addDays(date, i), s = shiftOf(group(), d); if (isWorkShift(s)) return { d, s }; }
+  for (let i = 1; i <= 6; i++) { const d = addDays(date, i), s = myShift(d); if (isWorkShift(s)) return { d, s }; }
   return null;
 }
 
@@ -475,7 +484,7 @@ function renderCalendar() {
   for (let i = 0; i < lead; i++) cells += '<div></div>';
   let work = 0;
   for (let d = first; d <= last; d = addDays(d, 1)) {
-    const s = shiftOf(g, d), h = holidayOn(d), lv = mine ? leaveOn(d) : null;
+    const s = mine ? myShift(d) : shiftOf(g, d), h = holidayOn(d), lv = mine ? leaveOn(d) : null;
     if (isWorkShift(s)) work++;
     const cls = ['cell', 's-' + (s || 'O')];
     if (h && !isWorkShift(s)) cls.push('hol-full'); else if (h) cls.push('has-hol');
@@ -567,7 +576,9 @@ function renderSettings() {
       <label class="stack sm-gap"><b>${t('yourName')}</b>
         <input type="text" class="text-in" data-act="setName" value="${esc(s.name || '')}" maxlength="30" autocomplete="given-name"></label>
       <b>${t('myGroup')}</b><span class="muted sm">${t('station')}</span>
-      <div class="grid5">${['A', 'B', 'C', 'D', 'E'].map(g => `<button type="button" class="seg-big${s.group === g ? ' on' : ''}" data-act="setGroup" data-v="${g}">${g}</button>`).join('')}</div>
+      <div class="grid5">${['A', 'B', 'C', 'D', 'E'].map(g => `<button type="button" class="seg-big${group() === g ? ' on' : ''}" data-act="setGroup" data-v="${g}">${g}</button>`).join('')}</div>
+      ${groupHistHtml()}
+      <button type="button" class="link" data-act="groupChange">🔁 ${t('groupChanged')}</button>
     </section>
     <section class="card stack">
       <b>${t('leaves')}</b>
@@ -658,7 +669,7 @@ function srcSelect(name, cur) {
 }
 
 function daySheet(date, onlyPunches) {
-  const sh = shiftOf(group(), date), d = S.days[date] || {}, hol = holidayOn(date);
+  const sh = myShift(date), d = S.days[date] || {}, hol = holidayOn(date);
   const perms = S.perms.filter(p => p.date === date);
   const leaves = S.leaves.filter(l => date >= l.from && date <= l.to);
   let body = `<div class="row-between"><h2>${fmtDate(date)}</h2><span class="pill s-${sh || 'O'}">${shiftName(sh)}</span></div>
@@ -709,7 +720,7 @@ function permBalance(date) {
   return { min: Math.max(0, RULES.monthlyPermMinutes - u.perm), times: Math.max(0, RULES.monthlyPermTimes - u.permTimes) };
 }
 function permSheet(date, kind) {
-  const sh = shiftOf(group(), date), bal = permBalance(date), now = hm(nowMin());
+  const sh = myShift(date), bal = permBalance(date), now = hm(nowMin());
   const sel = (k) => `<button type="button" class="${kind === k ? 'on' : ''}" data-act="permKind" data-v="${k}" data-date="${date}">${t('permKind_' + k)}</button>`;
   const later = hm(nowMin() + 60);
   const fields = kind === 'in'
@@ -733,7 +744,7 @@ function permCheck(date, kind, a, b) {
   const bal = permBalance(date), min = permMinutes(kind, date, a, b);
   if (!a || (kind === 'mid' && !b) || min <= 0) return { ok: false, min, err: t('permErrInvalid') };
   /* الأوقات لازم تكون داخل الدوام */
-  const sh = shiftOf(group(), date), start = RULES.shifts[sh].start, end = RULES.shifts[sh].end;
+  const sh = myShift(date), start = RULES.shifts[sh].start, end = RULES.shifts[sh].end;
   const rel = x => start + deltaFromStart(sh, parseHM(x));
   if (rel(a) < start || rel(a) > end || (b && (rel(b) > end || rel(b) < start))) return { ok: false, min, err: t('permErrOutside') };
   if (permsOn(date).some(p => p.kind === kind && kind !== 'mid')) return { ok: false, min, err: t('permExists') };
@@ -756,8 +767,8 @@ FEATURE_SUBMIT.permNew = (f) => {
   const r = permCheck(date, kind, a, b);
   if (!r.ok) { updatePermPreview(); return; }
   const rec = { id: uid(), date, minutes: r.min, kind };
-  if (kind === 'in') { rec.from = hm(RULES.shifts[shiftOf(group(), date)].start); rec.to = a; }
-  else if (kind === 'out') { rec.from = a; rec.to = hm(RULES.shifts[shiftOf(group(), date)].end); }
+  if (kind === 'in') { rec.from = hm(RULES.shifts[myShift(date)].start); rec.to = a; }
+  else if (kind === 'out') { rec.from = a; rec.to = hm(RULES.shifts[myShift(date)].end); }
   else { rec.from = a; rec.to = b; }
   mutate(date, () => { S.perms.push(rec); });
   closeSheet(); toast(`${t('permAdded')} · ${fmtDur(r.min)}`);
@@ -777,7 +788,7 @@ document.addEventListener('click', ev => {
   const act = el.dataset.act, v = el.dataset.v;
   switch (act) {
     case 'nav': view = v; closeSheet(); render(); window.scrollTo(0, 0); break;
-    case 'setGroup': S.settings.group = v; save(); render(); break;
+    case 'setGroup': if (S.settings.groupHist && S.settings.groupHist.length) { if (v !== group()) groupChangeSheet(v); } else { S.settings.group = v; save(); render(); } break;
     case 'obGroup': obGroup = v; render(); break;
     case 'obNext':
       if (obStep === 1) { const n = (obName || '').trim().slice(0, 30); if (!n) break; S.settings.name = n; obStep = 2; }
@@ -883,7 +894,7 @@ function quickLeave(type) {
 }
 
 function doPunch(kind) {
-  const date = activeDate(), sh = shiftOf(group(), date);
+  const date = activeDate(), sh = myShift(date);
   if (!isWorkShift(sh)) return;
   const d = S.days[date] || {};
   if (d[kind]) return;
@@ -936,7 +947,7 @@ async function syncPush() {
     if (!sub) { S.push = null; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* */ } return; }
     const td = todayISO(), end = addDays(td, 120), skip = [];
     S.leaves.forEach(l => { for (let d = l.from; d <= l.to && d <= end; d = addDays(d, 1)) if (d >= addDays(td, -1)) skip.push(d); });
-    const date = activeDate(), sh = shiftOf(group(), date), dd = S.days[date] || {};
+    const date = activeDate(), sh = myShift(date), dd = S.days[date] || {};
     let exitAt = null;
     if (attExempt(date)) skip.push(date);
     if (isWorkShift(sh) && dd.in && !dd.out && !leavePerm(date)) { const e = evalEntry(sh, dd.in); const at = tsOf(date, e.exit); if (at > Date.now()) exitAt = new Date(at).toISOString().slice(0, 16); }
@@ -953,7 +964,7 @@ function notify(msg) {
 }
 function tick() {
   if (SPECIAL_PAGE || !group()) return;
-  const date = activeDate(), sh = shiftOf(group(), date), d = S.days[date] || {};
+  const date = activeDate(), sh = myShift(date), d = S.days[date] || {};
   if (!isWorkShift(sh) || leaveOn(date)) return;
   const nr = nowRel(date), win = attWindow(sh);
   const k1 = date + 'att';

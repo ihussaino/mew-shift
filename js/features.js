@@ -36,14 +36,14 @@ function leaveCalc(from, to) {
 }
 let calcMonth = null;
 function rangePicker() {
-  const today = todayISO(), g = group();
+  const today = todayISO();
   if (!calcMonth) calcMonth = (calcFrom || today).slice(0, 7) + '-01';
   const [y, m] = calcMonth.split('-').map(Number);
   const first = calcMonth, n = new Date(Date.UTC(y, m, 0)).getUTCDate();
   let cells = '';
   for (let i = 0; i < weekday(first); i++) cells += '<span></span>';
   for (let i = 0; i < n; i++) {
-    const d = addDays(first, i), sh = shiftOf(g, d), booked = !!leaveOn(d), red = isFriday(d) || !!holidayOn(d);
+    const d = addDays(first, i), sh = myShift(d), booked = !!leaveOn(d), red = isFriday(d) || !!holidayOn(d);
     const end = calcTo || calcFrom;
     const cls = ['rp-day', red ? 'red' : '', booked ? 'booked' : '', d < today ? 'past' : '',
       calcFrom && d >= calcFrom && d <= end ? 'in' : '', d === calcFrom ? 'start' : '', d === end ? 'end' : ''].filter(Boolean).join(' ');
@@ -113,8 +113,8 @@ FEATURE_ACTIONS.calcAdd = () => {
    الإجازة متصلة من أول يوم دوام إلى آخر يوم دوام داخل الفترة، وأيام الراحة على الأطراف ما تحتاج إجازة. */
 let smartLen = 9, smartPlans = null;
 function smartPlan(len, start, horizon) {
-  const g = group(), N = horizon + len + 10, days = [];
-  for (let i = 0; i < N; i++) { const d = addDays(start, i); days.push({ d, work: isWorkShift(shiftOf(g, d)), booked: !!leaveOn(d) }); }
+  const N = horizon + len + 10, days = [];
+  for (let i = 0; i < N; i++) { const d = addDays(start, i); days.push({ d, work: isWorkShift(myShift(d)), booked: !!leaveOn(d) }); }
   const found = [];
   for (let s = 0; s < horizon; s++) {
     const w = days.slice(s, s + len);
@@ -239,7 +239,7 @@ function monthSummary(ym) {
   let early = 0, streak = 0, best = 0;
   const end = to < todayISO() ? to : todayISO();
   for (let d = from; d <= end; d = addDays(d, 1)) {
-    const sh = shiftOf(group(), d);
+    const sh = myShift(d);
     if (!isWorkShift(sh) || leaveOn(d)) continue;
     const rec = S.days[d];
     const e = rec && rec.in ? evalEntry(sh, rec.in) : null;
@@ -437,6 +437,7 @@ function importSheet() {
 FEATURE_ACTIONS.importCancel = () => { importData = null; history.replaceState(null, '', location.pathname); closeSheet(); };
 FEATURE_ACTIONS.importDo = () => {
   const x = importData; if (!x) return;
+  if (x.groupHist && x.groupHist.length) { S.settings.groupHist = x.groupHist; S.settings.group = group(); }
   Object.entries(x.days || {}).forEach(([d, v]) => {
     const o = S.days[d] || {};
     ['in', 'att', 'out'].forEach(k => { if (v[k]) o[k] = v[k]; else delete o[k]; });
@@ -455,7 +456,7 @@ FEATURE_ACTIONS.importDo = () => {
   (x.perms || []).forEach(p => {
     if (S.perms.some(q => q.date === p.date && q.kind === p.kind)) return;
     const min = permMinutes(p.kind, p.date, p.from);
-    if (min > 0) S.perms.push({ id: uid(), date: p.date, kind: p.kind, minutes: min, from: p.from, to: hm(RULES.shifts[shiftOf(group(), p.date)].end), src: 'csc' });
+    if (min > 0) S.perms.push({ id: uid(), date: p.date, kind: p.kind, minutes: min, from: p.from, to: hm(RULES.shifts[myShift(p.date)].end), src: 'csc' });
   });
   save(); importData = null; history.replaceState(null, '', location.pathname);
   closeSheet(); render(); toast(t('importDone'));
@@ -469,3 +470,49 @@ function checkImport() {
 }
 window.addEventListener('load', () => setTimeout(checkImport, 300));
 window.addEventListener('hashchange', checkImport);
+
+/* ---------- سجل المجموعات ---------- */
+function groupHistHtml() {
+  const h = S.settings.groupHist;
+  if (!h || h.length < 2) return '';
+  return `<ul class="group-hist muted sm">${h.map((e, i) => {
+    const to = h[i + 1] ? addDays(h[i + 1].from, -1) : null;
+    const span = i === 0 ? `${t('until')} ${fmtShort(to)} ${to.slice(0, 4)}` : to ? `${fmtShort(e.from)} – ${fmtShort(to)} ${to.slice(0, 4)}` : `${t('since')} ${fmtShort(e.from)} ${e.from.slice(0, 4)}`;
+    return `<li><b>${e.g}</b> · ${span}${i > 0 ? ` <button type="button" class="link sm" data-act="groupHistDel" data-v="${i}" aria-label="${t('delete')}">✕</button>` : ''}</li>`;
+  }).join('')}</ul>`;
+}
+let gcPick = null;
+function groupChangeSheet(g) {
+  gcPick = g || gcPick || null;
+  openSheet(`<h2>🔁 ${t('groupChanged')}</h2>
+    <p class="muted sm">${t('groupChangeHint')}</p>
+    <form class="stack" data-form="groupChange">
+      <b>${t('newGroup')}</b>
+      <div class="grid5">${['A', 'B', 'C', 'D', 'E'].map(x => `<button type="button" class="seg-big${gcPick === x ? ' on' : ''}" data-act="gcPick" data-v="${x}">${x}</button>`).join('')}</div>
+      <label class="row-between">${t('moveDate')}<input type="date" name="from" class="time" value="${todayISO()}" required></label>
+      <button type="submit" class="btn primary"${gcPick ? '' : ' disabled'}>${t('save')}</button>
+    </form>`);
+}
+FEATURE_ACTIONS.groupChange = () => { gcPick = null; groupChangeSheet(); };
+FEATURE_ACTIONS.gcPick = v => {
+  const f = document.querySelector('form[data-form="groupChange"]'), from = f && f.from.value;
+  gcPick = v; groupChangeSheet();
+  const f2 = document.querySelector('form[data-form="groupChange"]'); if (f2 && from) f2.from.value = from;
+};
+FEATURE_SUBMIT.groupChange = (f, fd) => {
+  const from = String(fd.get('from') || ''); if (!gcPick || !from) return;
+  let h = (S.settings.groupHist || []).slice();
+  if (!h.length) h = [{ from: '0000-01-01', g: S.settings.group || gcPick }];
+  h = h.filter(e => e.from !== from); h.push({ from, g: gcPick });
+  h.sort((a, b) => a.from < b.from ? -1 : 1);
+  h = h.filter((e, i) => i === 0 || e.g !== h[i - 1].g);
+  S.settings.groupHist = h; S.settings.group = group();
+  save(); closeSheet(); render(); toast(t('groupSaved'));
+};
+FEATURE_ACTIONS.groupHistDel = v => {
+  const h = (S.settings.groupHist || []).slice(); h.splice(Number(v), 1);
+  S.settings.groupHist = h.filter((e, i) => i === 0 || e.g !== h[i - 1].g);
+  if (S.settings.groupHist.length < 2) { S.settings.group = S.settings.groupHist[0] ? S.settings.groupHist[0].g : S.settings.group; S.settings.groupHist = []; }
+  else S.settings.group = group();
+  save(); render();
+};

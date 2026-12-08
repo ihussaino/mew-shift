@@ -50,7 +50,7 @@ async function cloudInit() {
 }
 
 /* ---------- الحالة القابلة للمزامنة ---------- */
-const PROFILE_KEYS = ['name', 'group', 'grade', 'annualBase', 'annualBaseDate'];
+const PROFILE_KEYS = ['name', 'group', 'groupHist', 'grade', 'annualBase', 'annualBaseDate'];
 function profileOf() { const p = {}; PROFILE_KEYS.forEach(k => { p[k] = S.settings[k] == null ? null : S.settings[k]; }); return p; }
 function localSyncable() {
   return JSON.parse(JSON.stringify({ profile: Object.assign(profileOf(), { u: S.profileU || 0 }), days: S.days, perms: S.perms, leaves: S.leaves, tomb: S.tomb || {} }));

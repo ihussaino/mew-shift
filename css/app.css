@@ -423,3 +423,6 @@ div.punch{cursor:default}
 .rp-day.start{border-start-start-radius:12px;border-end-start-radius:12px}
 .rp-day.end{border-start-end-radius:12px;border-end-end-radius:12px}
 .rp-hint{text-align:center;margin-top:8px}
+.group-hist{margin:0;padding-inline-start:18px;display:grid;gap:4px}
+.group-hist .link{padding:0 6px;min-height:0;font-size:12px}
+.group-hist li{line-height:1.6}
