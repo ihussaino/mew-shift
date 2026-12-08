@@ -160,7 +160,7 @@ function leaveUsage(year) {
   S.leaves.forEach(l => {
     const n = leaveDaysOf(l).filter(d => d.startsWith(y)).length;
     if (l.type === 'annual') annual += n;
-    else if (l.type === 'sick') sick += n;
+    else if (l.type === 'sick') { for (let d = l.from; d <= l.to; d = addDays(d, 1)) if (d.startsWith(y)) sick++; } /* الطبية تنخصم كل أيامها حتى الجمعة والعطل */
     else if (l.type === 'emergency' && l.from.startsWith(y)) emergency += 1;
   });
   return { annual, sick, emergency };
