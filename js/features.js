@@ -432,6 +432,7 @@ function importSheet() {
       <div class="row-between"><span>${t('importPerms')}</span><b>${(x.perms || []).length}</b></div>
       <div class="row-between"><span>${t('importExempt')}</span><b>${daysCount(ex)}</b></div>
     </section>
+    ${x.settings && x.settings.annualBase != null ? `<div class="row-between"><span>${t('importBalance')}</span><b>${daysCount(x.settings.annualBase)} · ${fmtShort(x.settings.annualBaseDate)} ${x.settings.annualBaseDate.slice(0, 4)}</b></div>` : ''}
     ${diff ? `<div class="perm-preview bad">${t('importDiff').replace('{n}', diff)}</div>` : ''}
     ${typeof Cloud !== 'undefined' && !Cloud.user ? `<div class="perm-preview bad">${t('importNoAccount')}</div>` : ''}
     <div class="grid2"><button type="button" class="btn" data-act="importCancel">${t('cancel')}</button><button type="button" class="btn primary" data-act="importDo">${t('importDo')}</button></div>`);
@@ -440,6 +441,7 @@ FEATURE_ACTIONS.importCancel = () => { importData = null; history.replaceState(n
 FEATURE_ACTIONS.importDo = () => {
   const x = importData; if (!x) return;
   if (x.groupHist && x.groupHist.length) { S.settings.groupHist = x.groupHist; S.settings.group = group(); }
+  if (x.settings) ['grade', 'annualBase', 'annualBaseDate'].forEach(k => { if (x.settings[k] != null) S.settings[k] = x.settings[k]; });
   Object.entries(x.days || {}).forEach(([d, v]) => {
     const o = S.days[d] || {};
     ['in', 'att', 'out'].forEach(k => { if (v[k]) o[k] = v[k]; else delete o[k]; });
