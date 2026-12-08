@@ -428,7 +428,7 @@ div.punch{cursor:default}
 .group-hist li{line-height:1.6}
 
 /* تفاصيل اليوم في الجدول */
-.cal-grid .cell.sel{outline:3px solid var(--primary);outline-offset:2px;z-index:1}
+.cal-grid .cell.picked{outline:3px solid var(--primary);outline-offset:2px;z-index:1}
 .day-detail{margin-bottom:14px}
 .dd-date{font-size:16px}
 .dd-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}

@@ -515,7 +515,7 @@ function renderCalendar() {
     const cls = ['cell', 's-' + (s || 'O')];
     if (h && !isWorkShift(s)) cls.push('hol-full'); else if (h) cls.push('has-hol');
     if (d === todayISO()) cls.push('today');
-    if (mine && d === sel) cls.push('sel');
+    if (mine && d === sel) cls.push('picked');
     cells += `<button type="button" class="${cls.join(' ')}" data-act="${mine ? 'calSel' : 'peekDay'}" data-v="${d}" aria-label="${fmtDate(d)} ${shiftName(s)}${h ? ' — ' + esc(h.ar) : ''}">
       <span>${Number(d.slice(8))}</span>${lv ? `<i class="leave-dot" title="${t('leave_' + lv.type)}"></i>` : ''}</button>`;
   }
