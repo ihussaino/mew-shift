@@ -180,15 +180,31 @@ function annualRemaining() {
 /* لعرض اليوم كإجازة وحساب الحضور: كل أيام الفترة. الخصم من الرصيد يستثني الجمعة والعطل (leaveDays). */
 function leaveOn(date) { return S.leaves.find(l => date >= l.from && date <= l.to) || null; }
 
+/* نسبة الحضور مثل الديوان: الحضور ÷ أيام الدوام الفعلية (بدون الراحة).
+   الإجازات بأنواعها والإعفاء والعطل اللي ما انداوم فيها ما تنحسب حضور. اليوم الحالي ينحسب إذا انبصم. */
 function stats(from, to) {
-  const end = to < todayISO() ? to : todayISO();
-  let scheduled = 0, onLeave = 0;
+  const td = todayISO(), end = to < td ? to : td;
+  let scheduled = 0, onLeave = 0, exempt = 0, hol = 0;
   for (let d = from; d <= end; d = addDays(d, 1)) {
-    if (isWorkShift(myShift(d))) { scheduled++; if (leaveOn(d)) onLeave++; }
+    if (!isWorkShift(myShift(d))) continue;
+    const x = S.days[d] || {}, punched = !!(x.in || x.out);
+    if (d === td && !punched && !leaveOn(d)) continue;
+    scheduled++;
+    if (leaveOn(d)) onLeave++;
+    else if (x.exempt) exempt++;
+    else if (holidayOn(d) && !punched) hol++;
   }
-  const present = scheduled - onLeave;
+  const present = scheduled - onLeave - exempt - hol;
   const pct = scheduled ? Math.round(present / scheduled * 100) : 0;
-  return { scheduled, present, pct, hours: present * RULES.shiftHours, u: usage(from, to) };
+  return { scheduled, present, pct, onLeave, exempt, hol, hours: present * RULES.shiftHours, u: usage(from, to) };
+}
+/* توقع نهاية السنة: كم يوم تقدر تغيب وتبقى فوق 70% */
+function bonusForecast(y) {
+  const st = stats(`${y}-01-01`, `${y}-12-31`), td = todayISO();
+  let rest = 0;
+  for (let d = addDays(td, 1); d <= `${y}-12-31`; d = addDays(d, 1)) if (isWorkShift(myShift(d))) rest++;
+  const total = st.scheduled + rest, need = Math.ceil(total * RULES.bonusPercent / 100);
+  return { total, need, rest, slack: st.present + rest - need };
 }
 
 /* تنبيه نفاد الرصيد بعد أي تغيير */
@@ -570,7 +586,9 @@ function renderRecords() {
         <b>${t('attendance')}</b>
         <span>${st.present} ${t('presentOf')} ${st.scheduled} ${t('workDay')}</span>
         <span class="pill ${ok ? 'ok' : 'bad'}">${ok ? t('aboveBonus') : t('belowBonus')}</span>
-        <span class="muted sm">${t('pctTemp')}</span>
+        ${st.scheduled > st.present ? `<span class="muted sm">${t('notPresent')}: ${[[st.onLeave, 'leave'], [st.exempt, 'exemptDay'], [st.hol, 'holiday']].filter(x => x[0]).map(x => `${t(x[1])} ${x[0]}`).join(' · ')}</span>` : ''}
+        ${recRange === 'year' ? (() => { const f = bonusForecast(y); return `<span class="sm">${f.slack >= f.rest ? t('bonusSafe') : f.slack >= 0 ? t('bonusSlack').replace('{n}', f.slack) : t('bonusAtRisk')}</span>`; })() : ''}
+        <span class="muted sm">${t('pctCsc')}</span>
       </div>
     </section>
     <div class="grid2">
