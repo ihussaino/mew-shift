@@ -474,12 +474,38 @@ function nextWork(date) {
 }
 
 let calGroup = null; // مجموعة معروضة مؤقتاً في الجدول (لا تغيّر الإعدادات)
+let calSel = null; // اليوم المختار في الجدول لعرض تفاصيله
+/* بطاقة تفاصيل اليوم تحت الجدول: البصمات والحالة والتأخير والاستئذان */
+function dayDetail(date) {
+  const sh = myShift(date), d = S.days[date] || {}, lv = leaveOn(date), h = holidayOn(date), perms = permsOn(date);
+  const ded = dayDeductions(date), late = ded.find(x => x.kind === 'late'), att = ded.find(x => x.kind === 'att');
+  const tm = v => v ? fmtHM(v) : '--:--';
+  let status;
+  if (lv) status = (lv.type === 'sick' ? '🏥 ' : lv.type === 'emergency' ? '🚨 ' : '🌴 ') + t('leave_' + lv.type);
+  else if (d.exempt) status = '✅ ' + t('exemptDay') + (d.note ? ` <span class="muted sm">(${esc(d.note.replace(/^.*?\/\s*/, ''))})</span>` : '');
+  else if (h && !isWorkShift(sh)) status = '🎉 ' + esc(h[S.settings.lang] || h.ar);
+  else if (!isWorkShift(sh)) status = t('shift_O');
+  else if (d.in || d.out) status = '✔️ ' + t('statusWorked') + (h ? ` · ${esc(h[S.settings.lang] || h.ar)}` : '');
+  else if (date > todayISO()) status = t('statusUpcoming') + (h ? ` · ${esc(h[S.settings.lang] || h.ar)}` : '');
+  else status = date === todayISO() ? t('statusUpcoming') : '⚠️ ' + t('statusNoPunch');
+  const row = (k, v) => `<div class="dd-row"><span class="muted">${k}</span><b>${v}</b></div>`;
+  return `<section class="card stack day-detail">
+    <div class="row-between"><b class="dd-date">${fmtDate(date)}</b><span class="pill s-${sh || 'O'}">${shiftName(sh)}</span></div>
+    ${isWorkShift(sh) ? `<div class="dd-grid">${row(t('btnIn'), tm(d.in))}${row(t('btnAtt'), d.attMissed ? t('forgot') : tm(d.att))}${row(t('btnOut'), tm(d.out))}</div>` : ''}
+    ${row(t('statusLabel'), status)}
+    ${isWorkShift(sh) ? row(t('lateBy'), late ? `${late.minutes} ${t('minutes')} · ${t('from_' + late.src)}` : t('none')) : ''}
+    ${att ? row(t('attPenShort'), `${fmtDur(att.minutes)} · ${t('from_' + att.src)}`) : ''}
+    ${isWorkShift(sh) ? row(t('btnPerm'), perms.length ? perms.map(permLabel).join('<br>') : t('none')) : ''}
+    ${isWorkShift(sh) || lv ? `<button type="button" class="btn" data-act="openDay" data-v="${date}">✎ ${t('edit')}</button>` : ''}
+  </section>`;
+}
 function renderCalendar() {
   if (calGroup === group()) calGroup = null;
   const g = calGroup || group(), mine = !calGroup;
   const [y, m] = calMonth.split('-').map(Number);
   const [first, last] = monthBounds(calMonth);
   const lead = weekday(first);
+  const sel = calSel && calSel >= first && calSel <= last ? calSel : (todayISO() >= first && todayISO() <= last ? todayISO() : null);
   let cells = '';
   for (let i = 0; i < lead; i++) cells += '<div></div>';
   let work = 0;
@@ -489,7 +515,8 @@ function renderCalendar() {
     const cls = ['cell', 's-' + (s || 'O')];
     if (h && !isWorkShift(s)) cls.push('hol-full'); else if (h) cls.push('has-hol');
     if (d === todayISO()) cls.push('today');
-    cells += `<button type="button" class="${cls.join(' ')}" data-act="${mine ? 'openDay' : 'peekDay'}" data-v="${d}" aria-label="${fmtDate(d)} ${shiftName(s)}${h ? ' — ' + esc(h.ar) : ''}">
+    if (mine && d === sel) cls.push('sel');
+    cells += `<button type="button" class="${cls.join(' ')}" data-act="${mine ? 'calSel' : 'peekDay'}" data-v="${d}" aria-label="${fmtDate(d)} ${shiftName(s)}${h ? ' — ' + esc(h.ar) : ''}">
       <span>${Number(d.slice(8))}</span>${lv ? `<i class="leave-dot" title="${t('leave_' + lv.type)}"></i>` : ''}</button>`;
   }
   const hols = HOLIDAYS.filter(h => h.from <= last && h.to >= first);
@@ -510,6 +537,7 @@ function renderCalendar() {
       <div class="cal-grid">${cells}</div>
     </section>
     </div><div class="col">
+    ${mine && sel ? dayDetail(sel) : ''}
     <div class="legend">
       <span><i class="sw s-M"></i>${t('shift_M')}</span><span><i class="sw s-A"></i>${t('shift_A')}</span><span><i class="sw s-N"></i>${t('shift_N')}</span>
       <span><i class="sw s-O"></i>${t('shift_O')}</span><span><i class="sw hol"></i>${t('holiday')}</span><span><i class="sw s-M has-hol"></i>${t('holidayOnWork')}</span><span><i class="leave-dot static"></i>${t('leave')}</span>
@@ -801,6 +829,7 @@ document.addEventListener('click', ev => {
     case 'obInstallLater': obInstallDismissed = true; try { sessionStorage.setItem('mewshift.installHint', '1'); } catch (e) { /* */ } render(); break;
     case 'punch': doPunch(v); break;
     case 'editDay': case 'openDay': daySheet(v); break;
+    case 'calSel': calSel = v; render(); break;
     case 'forgotAtt': mutate(v, () => { S.days[v] = Object.assign({}, S.days[v], { attMissed: true }); }); sourceSheet(v, 'att', RULES.attPenalty); break;
     case 'pickSrc': { const [date, which, src] = v.split('|'); mutate(date, () => { S.days[date] = Object.assign({}, S.days[date], which === 'in' ? { inSrc: src } : { attSrc: src }); }); closeSheet(); break; }
     case 'calGroup': calGroup = v === group() ? null : v; render(); break;
