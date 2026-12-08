@@ -198,6 +198,36 @@ function stats(from, to) {
   const pct = scheduled ? Math.round(present / scheduled * 100) : 0;
   return { scheduled, present, pct, onLeave, exempt, hol, hours: present * RULES.shiftHours, u: usage(from, to) };
 }
+/* التقييم السنوي: 20 درجة للتأخير و10 للانقطاع بدون إذن (جداول التقييم المتداولة) */
+const EVAL_LATE = [[0, 20, 20], [7, 18, 19], [14, 16, 17], [21, 14, 15], [28, 12, 13], [35, 10, 11], [42, 8, 9], [49, 6, 7], [56, 4, 5]]; // [حتى ساعات، من، إلى]
+const EVAL_ABS = [[0, 10, 10], [3, 8, 9], [6, 6, 7], [9, 4, 5]];
+function evalBand(table, v, minFloor) {
+  for (let i = 0; i < table.length; i++) if (v <= table[i][0]) return { lo: table[i][1], hi: table[i][2], next: table[i][0], i };
+  return { lo: minFloor, hi: minFloor, next: null, i: table.length };
+}
+function evalYear(y) {
+  const late = usage(`${y}-01-01`, `${y}-12-31`).late, td = todayISO();
+  const tracked = new Set(Object.keys(S.days).filter(d => S.days[d].in || S.days[d].out).map(d => d.slice(0, 7)));
+  let abs = 0;
+  for (let d = `${y}-01-01`; d < td && d <= `${y}-12-31`; d = addDays(d, 1)) {
+    if (!isWorkShift(myShift(d)) || !tracked.has(d.slice(0, 7))) continue;
+    const x = S.days[d] || {};
+    if (!x.in && !x.out && !x.exempt && !leaveOn(d) && !holidayOn(d)) abs++;
+  }
+  const L = evalBand(EVAL_LATE, late / 60, 3), A = evalBand(EVAL_ABS, abs, 3);
+  return { late, abs, L, A, lo: L.lo + A.lo, hi: L.hi + A.hi };
+}
+function evalCard(y) {
+  const e = evalYear(y), rng = b => b.lo === b.hi ? `${b.lo}` : `${b.lo}–${b.hi}`;
+  const lateLeft = e.L.next != null ? Math.max(0, Math.round(e.L.next * 60 - e.late)) : null;
+  const absLeft = e.A.next != null ? e.A.next - e.abs : null;
+  return `<section class="card stack eval-card">
+    <div class="row-between"><b>${t('evalTitle')} ${y}</b><span class="pill ${e.lo >= 27 ? 'ok' : e.lo >= 20 ? '' : 'bad'}">${rng(e)} / 30</span></div>
+    <div class="dd-row"><span>${t('evalLate')}<br><span class="muted sm">${fmtDur(e.late) || '0'}${lateLeft != null ? ` · ${e.L.i === 0 ? t('evalLateNone') : t('evalLateLeft').replace('{t}', fmtDur(lateLeft))}` : ''}</span></span><b>${rng(e.L)} / 20</b></div>
+    <div class="dd-row"><span>${t('evalAbs')}<br><span class="muted sm">${daysCount(e.abs)}${absLeft != null && e.A.i > 0 ? ` · ${t('evalAbsLeft').replace('{n}', absLeft)}` : ''}</span></span><b>${rng(e.A)} / 10</b></div>
+    <span class="muted sm">${t('evalNote')}</span>
+  </section>`;
+}
 /* توقع نهاية السنة: كم يوم تقدر تغيب وتبقى فوق 70% */
 function bonusForecast(y) {
   const st = stats(`${y}-01-01`, `${y}-12-31`), td = todayISO();
@@ -591,6 +621,7 @@ function renderRecords() {
         <span class="muted sm">${t('pctCsc')}</span>
       </div>
     </section>
+    ${evalCard(y)}
     <div class="grid2">
       ${statCard(t('workHours'), st.hours + ' ' + t('hShort'))}
       ${statCard(t('totalLate'), st.u.late + ' ' + t('mShort'))}
