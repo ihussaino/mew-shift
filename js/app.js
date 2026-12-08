@@ -123,7 +123,7 @@ function permMinutes(kind, date, a, b) {
   if (!isWorkShift(sh)) return 0;
   const start = RULES.shifts[sh].start, rel = x => start + deltaFromStart(sh, parseHM(x));
   if (kind === 'in') return a ? rel(a) - start : 0;
-  if (kind === 'out') return a ? RULES.shifts[sh].end - rel(a) : 0; /* إذن الخروج يُحسب لنهاية الشفت الرسمية مثل الديوان */
+  if (kind === 'out') return a ? exitRelOf(date) - rel(a) : 0; /* إذن الخروج يُحسب لوقت الانصراف المحسوب (22:30 لو بصم بدري) مثل الديوان */
   if (kind === 'mid') return a && b ? rel(b) - rel(a) : 0;
   return 0;
 }
@@ -744,7 +744,7 @@ function permCheck(date, kind, a, b) {
   const bal = permBalance(date), min = permMinutes(kind, date, a, b);
   if (!a || (kind === 'mid' && !b) || min <= 0) return { ok: false, min, err: t('permErrInvalid') };
   /* الأوقات لازم تكون داخل الدوام */
-  const sh = myShift(date), start = RULES.shifts[sh].start, end = RULES.shifts[sh].end;
+  const sh = myShift(date), start = RULES.shifts[sh].start, end = exitRelOf(date);
   const rel = x => start + deltaFromStart(sh, parseHM(x));
   if (rel(a) < start || rel(a) > end || (b && (rel(b) > end || rel(b) < start))) return { ok: false, min, err: t('permErrOutside') };
   if (permsOn(date).some(p => p.kind === kind && kind !== 'mid')) return { ok: false, min, err: t('permExists') };
@@ -768,7 +768,7 @@ FEATURE_SUBMIT.permNew = (f) => {
   if (!r.ok) { updatePermPreview(); return; }
   const rec = { id: uid(), date, minutes: r.min, kind };
   if (kind === 'in') { rec.from = hm(RULES.shifts[myShift(date)].start); rec.to = a; }
-  else if (kind === 'out') { rec.from = a; rec.to = hm(RULES.shifts[myShift(date)].end); }
+  else if (kind === 'out') { rec.from = a; rec.to = hm(exitRelOf(date)); }
   else { rec.from = a; rec.to = b; }
   mutate(date, () => { S.perms.push(rec); });
   closeSheet(); toast(`${t('permAdded')} · ${fmtDur(r.min)}`);

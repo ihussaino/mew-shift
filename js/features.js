@@ -460,7 +460,7 @@ FEATURE_ACTIONS.importDo = () => {
     const sh = RULES.shifts[myShift(p.date)];
     if (min > 0) S.perms.push(p.kind === 'in'
       ? { id: uid(), date: p.date, kind: 'in', minutes: min, from: hm(sh.start), to: p.from, src: 'csc' }
-      : { id: uid(), date: p.date, kind: p.kind, minutes: min, from: p.from, to: hm(sh.end), src: 'csc' });
+      : { id: uid(), date: p.date, kind: p.kind, minutes: min, from: p.from, to: hm(exitRelOf(p.date)), src: 'csc' });
   });
   save(); importData = null; history.replaceState(null, '', location.pathname);
   closeSheet(); render(); toast(t('importDone'));
