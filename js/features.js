@@ -441,6 +441,7 @@ FEATURE_ACTIONS.importDo = () => {
   Object.entries(x.days || {}).forEach(([d, v]) => {
     const o = S.days[d] || {};
     ['in', 'att', 'out'].forEach(k => { if (v[k]) o[k] = v[k]; else delete o[k]; });
+    ['inSrc', 'attSrc'].forEach(k => { if (v[k]) o[k] = v[k]; });
     delete o.attMissed;
     if (v.exempt) { o.exempt = true; o.note = v.note || ''; } else { delete o.exempt; delete o.note; }
     S.days[d] = o;
