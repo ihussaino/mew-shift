@@ -266,8 +266,8 @@ async function drawSummary(ym) {
   const W = 1080, H = 1920;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
-  try { await Promise.all(['400', '600', '700'].map(w => document.fonts.load(`${w} 40px "IBM Plex Sans Arabic"`, 'أ'))); await document.fonts.load('700 40px "Reem Kufi"', 'أ'); } catch (e) { /* */ }
-  const F = (w, s, fam) => `${w} ${s}px "${fam || 'IBM Plex Sans Arabic'}", system-ui, sans-serif`;
+  try { await Promise.all(['400', '700', '800'].map(w => document.fonts.load(`${w} 40px "Almarai"`, 'أ'))); await document.fonts.load('700 40px "Reem Kufi"', 'أ'); } catch (e) { /* */ }
+  const F = (w, s, fam) => `${w} ${s}px "${fam || 'Almarai'}", system-ui, sans-serif`;
   const rtl = S.settings.lang === 'ar';
   if ('direction' in x) x.direction = rtl ? 'rtl' : 'ltr';
   // الخلفية

@@ -1,19 +1,19 @@
 :root{
-  --bg:#F3F5F9;--card:#FFFFFF;--ink:#0F1B2D;--muted:#4A5568;--line:#E2E8F0;--border:#CBD3DF;
-  --primary:#123A73;--on-primary:#FFFFFF;--soft:#E8EEF8;--chip:#E4E9F1;
-  --ok:#1E7B3C;--ok-bg:#E6F4EA;--ok-ink:#14532D;--warn:#C2410C;--warn-bg:#FDEBDD;--danger:#C41E3A;--blue:#2B6CB0;
+  --bg:#F0F3F3;--card:#FFFFFF;--ink:#0E1D3D;--muted:#4A5568;--line:#E1E6EA;--border:#C9D2DC;
+  --primary:#023DC3;--on-primary:#FFFFFF;--soft:#E7EEFC;--chip:#E3E9F5;--grad:linear-gradient(90deg,#023DC3,#00C8E0);--navy:#0E1D61;
+  --ok:#1E7B3C;--ok-bg:#E6F4EA;--ok-ink:#14532D;--warn:#C2410C;--warn-bg:#FDEBDD;--danger:#C41E3A;--blue:#023DC3;
   --m:#F6C945;--m-ink:#1F1800;--a:#F08A24;--a-ink:#2A1400;--n:#1B2A5C;--n-ink:#FFFFFF;--hol:#D7263D;--gold:#F6C945;
   color-scheme:light;
 }
 [data-theme="dark"]{
-  --bg:#0D1320;--card:#18202F;--ink:#E8EDF5;--muted:#A3AEC2;--line:#273147;--border:#3A4762;
-  --primary:#3E6FC2;--on-primary:#FFFFFF;--soft:#1E2B45;--chip:#222C40;
+  --bg:#0A1022;--card:#141C33;--ink:#E8EDF5;--muted:#A3AEC2;--line:#253152;--border:#36446B;
+  --primary:#2F6BFF;--on-primary:#FFFFFF;--soft:#1A2950;--chip:#1E2B4E;--grad:linear-gradient(90deg,#1F55E0,#00A9C2);--navy:#C9D6FF;
   --ok:#3FB168;--ok-bg:#173A25;--ok-ink:#9BE0B0;--warn:#F08A4B;--warn-bg:#3A2416;--danger:#F0576E;--blue:#5B9BE0;
   --n:#2E46A0;--hol:#E2394F;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'IBM Plex Sans Arabic',system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Almarai','IBM Plex Sans Arabic',system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent}
 body{min-height:100vh}
 button,input,select{font:inherit;color:inherit}
 h1{margin:0;font-size:24px;font-weight:700}
@@ -134,7 +134,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 8px calc(8px + env(safe-area-inset-bottom));z-index:5}
 .nav-btn{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;font-size:12px;color:var(--muted);cursor:pointer;min-height:52px}
 .nav-btn.on{color:var(--primary);font-weight:700}
-[data-theme="dark"] .nav-btn.on{color:#8DB2F0}
+[data-theme="dark"] .nav-btn.on{color:#7FA6FF}
 
 /* النافذة السفلية */
 #sheet{position:fixed;inset:0;z-index:10}
@@ -352,8 +352,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2.5px soli
 /* الشاشة الافتتاحية */
 #splash{position:fixed;inset:0;z-index:60;background:#FFFFFF;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity .4s ease}
 #splash img{width:140px;height:auto;animation:splash-in .7s cubic-bezier(.2,1.2,.4,1)}
-#splash b{font-size:28px;color:#0F1B2D;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;animation:splash-up .7s .15s both}
-#splash span{font-size:14px;color:#4A5568;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;animation:splash-up .7s .25s both}
+#splash b{font-size:28px;color:#0F1B2D;font-family:'Almarai',system-ui,sans-serif;animation:splash-up .7s .15s both}
+#splash span{font-size:14px;color:#4A5568;font-family:'Almarai',system-ui,sans-serif;animation:splash-up .7s .25s both}
 #splash .dots{display:flex;gap:6px;margin-top:12px}
 #splash .dots i{width:8px;height:8px;border-radius:50%}
 #splash.hide{opacity:0;pointer-events:none}
@@ -460,3 +460,13 @@ div.punch{cursor:default}
 .cy-sites{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .cy-site{min-height:48px;padding:8px 10px;border-radius:14px;border:1px solid var(--border);background:var(--card);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
 .cy-site.on{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+
+/* ثيم وزارة الكهرباء والماء: أزرق ملكي وتدرّج للتركوازي */
+h1,h2{color:var(--navy)}
+[data-season] h1,[data-season] h2{color:inherit}
+.btn.primary,.chip-primary{background:var(--grad);border-color:transparent}
+.btn.primary:disabled{background:var(--border);color:var(--card)}
+#nav::before{content:"";position:absolute;inset-inline:0;top:-1px;height:3px;background:var(--grad)}
+@media (min-width:900px){#nav::before{display:none} .nav-btn.on{color:var(--primary)}}
+[data-season="ramadan"] .btn.primary,[data-season="ramadan"] .chip-primary,[data-season="national"] .btn.primary,[data-season="national"] .chip-primary{background:var(--primary)}
+[data-season] #nav::before{display:none}

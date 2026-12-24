@@ -1092,7 +1092,7 @@ function applyTheme() {
   if (season) document.documentElement.dataset.season = season; else delete document.documentElement.dataset.season;
   const dark = s.themeMode === 'auto' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) : s.theme === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = season === 'ramadan' ? '#0D1530' : dark ? '#0D1320' : '#F3F5F9';
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = season === 'ramadan' ? '#0D1530' : dark ? '#0A1022' : '#F0F3F3';
 }
 if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.settings.themeMode === 'auto') applyTheme(); });
 
