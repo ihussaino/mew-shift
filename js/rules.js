@@ -9,7 +9,11 @@ const RULES = {
   shifts: {
     M: { start: 7 * 60, end: 15 * 60 },
     A: { start: 15 * 60, end: 23 * 60 },
-    N: { start: 23 * 60, end: 31 * 60 } // ينتهي 7:00 صباح اليوم التالي
+    N: { start: 23 * 60, end: 31 * 60 }, // ينتهي 7:00 صباح اليوم التالي
+    // شفتات المحطات الأخرى (أوقاتها الافتراضية، والموظف يقدر يعدّلها)
+    D: { start: 7 * 60, end: 19 * 60 },  // نهار 12 ساعة
+    L: { start: 19 * 60, end: 31 * 60 }, // ليل 12 ساعة
+    F: { start: 7 * 60, end: 31 * 60 }   // دوام 24 ساعة
   },
   shiftHours: 8,
   earlyGrace: 30,          // من يبصم في بداية الشفت أو قبلها يخرج قبل النهاية بنصف ساعة
@@ -85,17 +89,34 @@ function shiftOf(group, date) {
   const p = (((RULES.posOnRef[group] + diffDays(date, RULES.refDate)) % 5) + 5) % 5;
   return RULES.cycle[p];
 }
-function isWorkShift(s) { return s === 'M' || s === 'A' || s === 'N'; }
+function isWorkShift(s) { return !!s && s !== 'O' && !!RULES.shifts[s]; }
+
+/* أنظمة دورات جاهزة لمحطات أخرى غير الشعيبة */
+const CYCLE_PRESETS = {
+  p32: { seq: ['M', 'A', 'N', 'O', 'O'] },
+  p22: { seq: ['D', 'L', 'O', 'O'] },
+  p44: { seq: ['D', 'D', 'L', 'L', 'O', 'O', 'O', 'O'] },
+  p12: { seq: ['F', 'O', 'O'] }
+};
+/* الشفت في دورة مخصصة: anchor هو تاريخ أول يوم في الدورة */
+function cycShift(cyc, date) {
+  if (!cyc || !cyc.seq || !cyc.seq.length) return null;
+  const n = cyc.seq.length;
+  return cyc.seq[(((diffDays(date, cyc.anchor)) % n) + n) % n];
+}
+function shiftDuration(s) { const sh = RULES.shifts[s]; return sh ? sh.end - sh.start : 0; }
 
 function holidayOn(date) {
   return HOLIDAYS.find(h => date >= h.from && date <= h.to) || null;
 }
 
 /* فرق الدقائق بين وقت مسجّل وبداية الشفت، مع مراعاة تجاوز منتصف الليل */
-function deltaFromStart(shift, timeMin) {
+/* mode = 'end' للبصمات القريبة من نهاية الشفت أو وسطه (الانصراف والاستئذان)، مهم لشفتات 12 و24 ساعة */
+function deltaFromStart(shift, timeMin, mode) {
   let d = timeMin - RULES.shifts[shift].start;
-  if (d < -720) d += 1440;
-  if (d > 720) d -= 1440;
+  const c = mode === 'end' ? Math.min(shiftDuration(shift), 1440) / 2 : 0;
+  while (d < c - 720) d += 1440;
+  while (d >= c + 720) d -= 1440;
   return d;
 }
 
