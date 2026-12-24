@@ -6,6 +6,9 @@
 
 const SHIFT_DEFAULTS = JSON.parse(JSON.stringify(RULES.shifts));
 const CY_CODES = ['M', 'A', 'N', 'D', 'L', 'F', 'O'];
+/* محطات الكهرباء والماء في الكويت (الشعيبة لها مجموعات A–E، والباقي يختار نظام دورته) */
+const SITES = ['shuaiba', 'shuwaikh', 'doha_e', 'doha_w', 'zour_s', 'zour_n', 'sabiya'];
+function siteLabel(v) { return SITES.includes(v) ? t('site_' + v) : (v || t('otherSite')); }
 
 /* أوقات الشفتات: الافتراضية، ثم أوقات الموظف إذا كانت دورته مخصصة */
 function applyTimes() {
@@ -21,7 +24,7 @@ function applyTimes() {
   if (c && c.times) Object.entries(c.times).forEach(([k, v]) => { if (RULES.shifts[k] && v && v.length === 2) RULES.shifts[k] = { start: v[0], end: v[1] }; });
 }
 function isCustom() { return group() === 'X'; }
-function siteName() { return isCustom() ? (S.settings.site || t('otherSite')) : t('station'); }
+function siteName() { return isCustom() ? siteLabel(S.settings.site) : t('station'); }
 
 /* ---------- محرر الجهة والدورة (يُستخدم في الترحيب والإعدادات) ---------- */
 let cy = null;
@@ -34,7 +37,8 @@ function cyInit(useEntry) {
   const td = todayISO();
   if (e.g === 'X' && e.cyc) {
     const n = e.cyc.seq.length, pos = (((diffDays(td, e.cyc.anchor)) % n) + n) % n;
-    cy = { site: 'other', name: e.site || '', g: null, seq: e.cyc.seq.slice(), preset: cyPresetOf(e.cyc.seq), pos, times: JSON.parse(JSON.stringify(e.cyc.times || {})) };
+    const known = SITES.includes(e.site);
+    cy = { site: known ? e.site : 'other', name: known ? '' : (e.site || ''), g: null, seq: e.cyc.seq.slice(), preset: cyPresetOf(e.cyc.seq), pos, times: JSON.parse(JSON.stringify(e.cyc.times || {})) };
   } else cy = { site: 'shuaiba', name: '', g: e.g || null, seq: CYCLE_PRESETS.p32.seq.slice(), preset: 'p32', pos: null, times: {} };
 }
 function cyTimeOf(code) {
@@ -43,13 +47,13 @@ function cyTimeOf(code) {
 }
 function cyValid() {
   if (cy.site === 'shuaiba') return !!cy.g;
-  return !!cy.name.trim() && cy.seq.some(s => s !== 'O') && cy.pos != null && cy.pos < cy.seq.length;
+  return (cy.site !== 'other' || !!cy.name.trim()) && cy.seq.some(s => s !== 'O') && cy.pos != null && cy.pos < cy.seq.length;
 }
 function cyResult(refDate) {
   if (cy.site === 'shuaiba') return { g: cy.g, cyc: null, site: '' };
   const times = {};
   [...new Set(cy.seq.filter(s => s !== 'O'))].forEach(k => { const x = cyTimeOf(k); times[k] = [x.start, x.end]; });
-  return { g: 'X', cyc: { seq: cy.seq.slice(), anchor: addDays(refDate || todayISO(), -cy.pos), times }, site: cy.name.trim().slice(0, 40) };
+  return { g: 'X', cyc: { seq: cy.seq.slice(), anchor: addDays(refDate || todayISO(), -cy.pos), times }, site: cy.site === 'other' ? cy.name.trim().slice(0, 40) : cy.site };
 }
 function cyShiftAt(i) { return cy.seq[((i % cy.seq.length) + cy.seq.length) % cy.seq.length]; }
 function cyLabel(i) {
@@ -61,9 +65,7 @@ const hmOf = m => { const x = ((m % 1440) + 1440) % 1440; return `${String(Math.
 
 function cycleEditor() {
   const td = todayISO();
-  let html = `<div class="seg cy-site">
-    <button type="button" class="${cy.site === 'shuaiba' ? 'on' : ''}" data-act="cySite" data-v="shuaiba">${t('station')}</button>
-    <button type="button" class="${cy.site === 'other' ? 'on' : ''}" data-act="cySite" data-v="other">${t('otherSite')}</button></div>`;
+  let html = `<div class="cy-sites">${[...SITES, 'other'].map(k => `<button type="button" class="cy-site${cy.site === k ? ' on' : ''}" data-act="cySite" data-v="${k}" aria-pressed="${cy.site === k}">${k === 'other' ? t('otherSite') : t('site_' + k)}</button>`).join('')}</div>`;
   if (cy.site === 'shuaiba') {
     const pv = cy.g ? `<div class="ob-preview"><span>${t('today')}: <b>${shiftName(shiftOf(cy.g, td))}</b></span><span>${t('tomorrow')}: <b>${shiftName(shiftOf(cy.g, addDays(td, 1)))}</b></span></div>` : '';
     return html + `<span class="muted sm">${t('obGroupHint')}</span>
@@ -86,7 +88,7 @@ function cycleEditor() {
     ${codes.map(c => { const x = cyTimeOf(c); return `<div class="row-between cy-time"><span class="cy-chip s-${c}">${shiftName(c)}</span>
       <span class="cy-time-in"><input type="time" class="time" data-act="cyTime" data-code="${c}" data-k="0" value="${hmOf(x.start)}"> → <input type="time" class="time" data-act="cyTime" data-code="${c}" data-k="1" value="${hmOf(x.end)}"></span></div>`; }).join('')}
     <span class="muted sm">${t('cyTimesHint')}</span></details>` : '';
-  return html + `<label class="stack sm-gap"><b>${t('siteName')}</b><input type="text" class="text-in" data-act="cyName" value="${esc(cy.name)}" maxlength="40" placeholder="${t('siteNamePh')}"></label>
+  return html + `${cy.site === 'other' ? `<label class="stack sm-gap"><b>${t('siteName')}</b><input type="text" class="text-in" data-act="cyName" value="${esc(cy.name)}" maxlength="40" placeholder="${t('siteNamePh')}"></label>` : ''}
     <b>${t('cySystem')}</b><div class="cy-presets">${presets}</div>${builder}${posPick}${times}`;
 }
 

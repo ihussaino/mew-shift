@@ -287,7 +287,7 @@ function renderNav() {
 }
 
 function groupChip() {
-  const label = group() === 'X' ? esc((S.settings.site || t('otherSite')).slice(0, 18)) : `${t('group')} ${esc(group() || '?')}`;
+  const label = group() === 'X' ? esc(siteLabel(S.settings.site).slice(0, 20)) : `${t('group')} ${esc(group() || '?')}`;
   return `<button type="button" class="chip-primary" data-act="nav" data-v="settings">${label}</button>`;
 }
 

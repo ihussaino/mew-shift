@@ -175,7 +175,7 @@ FEATURE_ACTIONS.shareSchedule = async () => {
   let url = `${location.origin}/?view=${group()}&n=${encodeURIComponent(S.settings.name || '')}`;
   if (group() === 'X') {
     const c = S.settings.cycle;
-    url += `&c=${c.seq.join('')}&a=${c.anchor}&t=${Object.entries(c.times || {}).map(([k, v]) => `${k}${v[0]}-${v[1]}`).join('.')}&s=${encodeURIComponent(S.settings.site || '')}`;
+    url += `&c=${c.seq.join('')}&a=${c.anchor}&t=${Object.entries(c.times || {}).map(([k, v]) => `${k}${v[0]}-${v[1]}`).join('.')}&s=${encodeURIComponent(siteLabel(S.settings.site))}`;
   }
   const title = `${t('scheduleOf')} ${S.settings.name || ''}`.trim();
   try {
@@ -496,7 +496,7 @@ window.addEventListener('hashchange', checkImport);
 function groupHistHtml() {
   const h = S.settings.groupHist;
   if (!h || h.length < 2) return '';
-  const nm = e => e.g === 'X' ? esc(e.site || t('otherSite')) : e.g;
+  const nm = e => e.g === 'X' ? esc(siteLabel(e.site)) : e.g;
   return `<ul class="group-hist muted sm">${h.map((e, i) => {
     const to = h[i + 1] ? addDays(h[i + 1].from, -1) : null;
     const span = i === 0 ? `${t('until')} ${fmtShort(to)} ${to.slice(0, 4)}` : to ? `${fmtShort(e.from)} – ${fmtShort(to)} ${to.slice(0, 4)}` : `${t('since')} ${fmtShort(e.from)} ${e.from.slice(0, 4)}`;
