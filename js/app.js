@@ -16,6 +16,7 @@ const DEFAULT = {
 };
 
 let S = load();
+applyTimes();
 let view = 'today';
 let calMonth = todayISO().slice(0, 7);
 let recRange = 'month';
@@ -83,19 +84,22 @@ function shiftHours(s) { if (!isWorkShift(s)) return t('restDay'); const sh = RU
 
 /* ---------- الحسابات ---------- */
 /* سجل المجموعات: لو انتقل الموظف لمجموعة ثانية، كل يوم ينحسب على مجموعته وقتها */
-function groupAt(date) {
+/* النظام في تاريخ معيّن: مجموعة الشعيبة {g} أو دورة مخصصة {g:'X', cyc} */
+function sysAt(date) {
   const h = S.settings.groupHist;
-  if (!h || !h.length) return S.settings.group;
-  let g = h[0].g;
-  for (const e of h) { if (e.from <= date) g = e.g; else break; }
-  return g;
+  if (!h || !h.length) return { g: S.settings.group, cyc: S.settings.cycle || null, site: S.settings.site || '' };
+  let e = h[0];
+  for (const x of h) { if (x.from <= date) e = x; else break; }
+  return e;
 }
+function groupAt(date) { return sysAt(date).g; }
 function group() { return groupAt(todayISO()); }
-function myShift(date) { return shiftOf(groupAt(date), date); }
+function myShift(date) { const e = sysAt(date); return e.g === 'X' ? cycShift(e.cyc, date) : shiftOf(e.g, date); }
 
 function activeDate() {
   const td = todayISO(), y = addDays(td, -1);
-  if (nowMin() < 7 * 60 + 30 && myShift(y) === 'N') return y;
+  const ys = myShift(y);
+  if (isWorkShift(ys) && RULES.shifts[ys].end > 1440 && nowMin() < RULES.shifts[ys].end - 1440 + 30) return y;
   return td;
 }
 /* الدقائق الحالية منسوبة ليوم الشفت (لشفت الليل بعد منتصف الليل) */
@@ -121,7 +125,7 @@ function exitRelOf(date) {
 function permMinutes(kind, date, a, b) {
   const sh = myShift(date);
   if (!isWorkShift(sh)) return 0;
-  const start = RULES.shifts[sh].start, rel = x => start + deltaFromStart(sh, parseHM(x));
+  const start = RULES.shifts[sh].start, rel = x => start + deltaFromStart(sh, parseHM(x), 'end');
   if (kind === 'in') return a ? rel(a) - start : 0;
   if (kind === 'out') return a ? exitRelOf(date) - rel(a) : 0; /* إذن الخروج يُحسب لوقت الانصراف المحسوب (22:30 لو بصم بدري) مثل الديوان */
   if (kind === 'mid') return a && b ? rel(b) - rel(a) : 0;
@@ -184,19 +188,21 @@ function leaveOn(date) { return S.leaves.find(l => date >= l.from && date <= l.t
    الإجازات بأنواعها والإعفاء والعطل اللي ما انداوم فيها ما تنحسب حضور. اليوم الحالي ينحسب إذا انبصم. */
 function stats(from, to) {
   const td = todayISO(), end = to < td ? to : td;
-  let scheduled = 0, onLeave = 0, exempt = 0, hol = 0;
+  let scheduled = 0, onLeave = 0, exempt = 0, hol = 0, mins = 0;
   for (let d = from; d <= end; d = addDays(d, 1)) {
-    if (!isWorkShift(myShift(d))) continue;
+    const sh = myShift(d);
+    if (!isWorkShift(sh)) continue;
     const x = S.days[d] || {}, punched = !!(x.in || x.out);
     if (d === td && !punched && !leaveOn(d)) continue;
     scheduled++;
     if (leaveOn(d)) onLeave++;
     else if (x.exempt) exempt++;
     else if (holidayOn(d) && !punched) hol++;
+    else mins += shiftDuration(sh);
   }
   const present = scheduled - onLeave - exempt - hol;
   const pct = scheduled ? Math.round(present / scheduled * 100) : 0;
-  return { scheduled, present, pct, onLeave, exempt, hol, hours: present * RULES.shiftHours, u: usage(from, to) };
+  return { scheduled, present, pct, onLeave, exempt, hol, hours: Math.round(mins / 60), u: usage(from, to) };
 }
 /* التقييم السنوي: 20 درجة للتأخير و10 للانقطاع بدون إذن (جداول التقييم المتداولة) */
 const EVAL_LATE = [[0, 20, 20], [7, 18, 19], [14, 16, 17], [21, 14, 15], [28, 12, 13], [35, 10, 11], [42, 8, 9], [49, 6, 7], [56, 4, 5]]; // [حتى ساعات، من، إلى]
@@ -281,7 +287,8 @@ function renderNav() {
 }
 
 function groupChip() {
-  return `<button type="button" class="chip-primary" data-act="nav" data-v="settings">${t('group')} ${esc(group() || '?')}</button>`;
+  const label = group() === 'X' ? esc((S.settings.site || t('otherSite')).slice(0, 18)) : `${t('group')} ${esc(group() || '?')}`;
+  return `<button type="button" class="chip-primary" data-act="nav" data-v="settings">${label}</button>`;
 }
 
 /* أول دخول: الاسم والمجموعة */
@@ -313,14 +320,12 @@ function renderOnboarding() {
       <button type="button" class="btn primary ob-next" data-act="obNext"${obName.trim() ? '' : ' disabled'}>${t('next')}</button>
       ${cloudEnabled() ? `<div class="or-sep"><span>${t('haveAccountLogin')}</span></div>${googleBtn()}<button type="button" class="link center" data-act="openAuth" data-v="login">${t('emailLogin')}</button>` : ''}`;
   } else if (obStep === 2) {
-    const today = todayISO();
-    const preview = obGroup ? (() => { const sh = shiftOf(obGroup, today), tm = shiftOf(obGroup, addDays(today, 1)); return `<div class="ob-preview"><span>${t('today')}: <b>${shiftName(sh)}</b></span><span>${t('tomorrow')}: <b>${shiftName(tm)}</b></span></div>`; })() : '';
+    if (!cy) cyInit();
+    cyHost = 'ob';
     body = `${obProgress(2)}
-      <div class="stack sm-gap ob-title"><h1>${t('obGroupQ')}</h1><p class="muted">${t('obGroupHint')}</p></div>
-      <div class="grid5">${['A', 'B', 'C', 'D', 'E'].map(g => `<button type="button" class="seg-big ob-group${obGroup === g ? ' on' : ''}" data-act="obGroup" data-v="${g}" aria-pressed="${obGroup === g}">${g}</button>`).join('')}</div>
-      ${preview}
-      <span class="muted sm">${t('station')}</span>
-      <button type="button" class="btn primary ob-next" data-act="obNext"${obGroup ? '' : ' disabled'}>${t('next')}</button>`;
+      <div class="stack sm-gap ob-title"><h1>${t('obSiteQ')}</h1><p class="muted">${t('obSiteHint')}</p></div>
+      <div class="stack">${cycleEditor()}</div>
+      <button type="button" class="btn primary ob-next" data-act="obNext" data-cy-next${cyValid() ? '' : ' disabled'}>${t('next')}</button>`;
   } else if (obStep === 3) {
     const st = S.settings;
     body = `${obProgress(3, true)}
@@ -333,11 +338,16 @@ function renderOnboarding() {
     body = `${obProgress(4, true)}
       <div class="ob-bell">${ICONS.bell}</div>
       <div class="stack sm-gap ob-title center"><h1>${t('obNotifyTitle')}</h1><p class="muted">${t('obNotifyHint')}</p></div>
-      <section class="card ob-list"><div class="row-between"><span>${t('btnAtt')}</span><span class="muted sm">9:01 · 5:01 · 1:01</span></div><div class="row-between"><span>${t('notifyExit')}</span><span class="muted sm">${t('byPunch')}</span></div><div class="row-between"><span>${t('stationAnn')}</span><span class="muted sm">${t('annKinds')}</span></div></section>
+      <section class="card ob-list"><div class="row-between"><span>${t('btnAtt')}</span><span class="muted sm">${attTimesLabel()}</span></div><div class="row-between"><span>${t('notifyExit')}</span><span class="muted sm">${t('byPunch')}</span></div><div class="row-between"><span>${t('stationAnn')}</span><span class="muted sm">${t('annKinds')}</span></div></section>
       ${canPush ? '' : `<span class="muted sm center">${t('installFirst')}</span>`}
       <div class="stack ob-next">${canPush ? `<button type="button" class="btn primary" data-act="obEnablePush">${t('obEnable')}</button>` : ''}<button type="button" class="btn" data-act="obFinish">${t('obWithout')}</button></div>`;
   }
   return `<div class="onboard-flow">${body}</div>${installHint()}`;
+}
+/* أوقات بداية نافذة التواجد لشفتات الموظف (مثل 9:01 · 5:01 · 1:01) */
+function attTimesLabel() {
+  const codes = group() === 'X' && S.settings.cycle ? [...new Set(S.settings.cycle.seq.filter(x => x !== 'O'))] : ['M', 'A', 'N'];
+  return [...new Set(codes.map(c => fmt12((RULES.shifts[c].start + RULES.attOffsetStart) % 1440)))].join(' · ');
 }
 function obFinish() { obActive = false; obStep = 1; save(); view = 'today'; render(); toast(`${t('hello')} ${S.settings.name}`); }
 
@@ -349,8 +359,8 @@ function greeting() {
   if (d.out) return `${t('gDone')} 👏`;
   const nr = nowRel(date), st = RULES.shifts[sh].start;
   if (d.in || nr >= st) return `${t('gWorking')} ${n} 💪🏻`;
-  if (sh === 'N') return `${t('gNight')} 🌙`;
-  if (sh === 'A') return `${t('gEvening')} ${n} 🌤️`;
+  if (st >= 18 * 60) return `${t('gNight')} 🌙`;
+  if (st >= 12 * 60) return `${t('gEvening')} ${n} 🌤️`;
   return `${t('gMorning')} ${n} ☀️`;
 }
 
@@ -376,7 +386,7 @@ function renderToday() {
         <div class="row-between"><span class="label">${date !== todayISO() ? t('yesterdayShift') : t('todayShift')}</span>${hol ? `<span class="hol-tag">${esc(hol[S.settings.lang] || hol.ar)}</span>` : ''}</div>
         <div class="shift-head">
           <div class="stack sm-gap"><div class="shift-name">${shiftName(sh)}</div><div class="shift-hours">${shiftHours(sh)}</div></div>
-          ${d.out ? '' : shiftRing(tsOf(date, RULES.shifts[sh].start), tsOf(date, outP ? RULES.shifts[sh].start + deltaFromStart(sh, parseHM(outP.from)) : exitRelOf(date)))}
+          ${d.out ? '' : shiftRing(tsOf(date, RULES.shifts[sh].start), tsOf(date, outP ? RULES.shifts[sh].start + deltaFromStart(sh, parseHM(outP.from), 'end') : exitRelOf(date)))}
         </div>
         ${status}
       </section>
@@ -554,10 +564,10 @@ function renderCalendar() {
   const sel = calSel && calSel >= first && calSel <= last ? calSel : (todayISO() >= first && todayISO() <= last ? todayISO() : null);
   let cells = '';
   for (let i = 0; i < lead; i++) cells += '<div></div>';
-  let work = 0;
+  let work = 0, workMin = 0;
   for (let d = first; d <= last; d = addDays(d, 1)) {
     const s = mine ? myShift(d) : shiftOf(g, d), h = holidayOn(d), lv = mine ? leaveOn(d) : null;
-    if (isWorkShift(s)) work++;
+    if (isWorkShift(s)) { work++; workMin += shiftDuration(s); }
     const cls = ['cell', 's-' + (s || 'O')];
     if (h && !isWorkShift(s)) cls.push('hol-full'); else if (h) cls.push('has-hol');
     if (d === todayISO()) cls.push('today');
@@ -568,8 +578,8 @@ function renderCalendar() {
   const hols = HOLIDAYS.filter(h => h.from <= last && h.to >= first);
   return `
     <header class="top"><h1>${t('navCalendar')}</h1>${groupChip()}</header>
-    <div class="seg group-seg" role="group" aria-label="${t('viewGroup')}">${['A', 'B', 'C', 'D', 'E'].map(x =>
-      `<button type="button" class="${x === g ? 'on' : ''}" data-act="calGroup" data-v="${x}" aria-pressed="${x === g}">${x}${x === group() ? '<small>' + t('mine') + '</small>' : ''}</button>`).join('')}</div>
+    ${group() === 'X' ? '' : `<div class="seg group-seg" role="group" aria-label="${t('viewGroup')}">${['A', 'B', 'C', 'D', 'E'].map(x =>
+      `<button type="button" class="${x === g ? 'on' : ''}" data-act="calGroup" data-v="${x}" aria-pressed="${x === g}">${x}${x === group() ? '<small>' + t('mine') + '</small>' : ''}</button>`).join('')}</div>`}
     ${mine ? '' : `<div class="card info-row viewing"><span>${t('viewingGroup')} <b>${g}</b></span><button type="button" class="link" data-act="calGroup" data-v="${group()}">${t('backToMine')}</button></div>`}
     ${mine ? `<div class="grid2"><button type="button" class="btn feature-btn" data-act="openCalc">🧮 ${t('calcTitle')}</button><button type="button" class="btn feature-btn" data-act="openPlanner">✨ ${t('plannerTitle')}</button></div><button type="button" class="btn feature-btn share-full" data-act="shareSchedule">${ICONS.share} ${t('shareSchedule')}</button>` : ''}
     <div class="cols cal-cols"><div class="col">
@@ -585,11 +595,11 @@ function renderCalendar() {
     </div><div class="col">
     ${mine && sel ? dayDetail(sel) : ''}
     <div class="legend">
-      <span><i class="sw s-M"></i>${t('shift_M')}</span><span><i class="sw s-A"></i>${t('shift_A')}</span><span><i class="sw s-N"></i>${t('shift_N')}</span>
+      ${(mine && group() === 'X' && S.settings.cycle ? [...new Set(S.settings.cycle.seq.filter(x => x !== 'O'))] : ['M', 'A', 'N']).map(x => `<span><i class="sw s-${x}"></i>${t('shift_' + x)}</span>`).join('')}
       <span><i class="sw s-O"></i>${t('shift_O')}</span><span><i class="sw hol"></i>${t('holiday')}</span><span><i class="sw s-M has-hol"></i>${t('holidayOnWork')}</span><span><i class="leave-dot static"></i>${t('leave')}</span>
     </div>
     ${hols.length ? `<section class="card stack">${hols.map(h => `<div class="row-between"><span>${esc(h[S.settings.lang] || h.ar)}</span><span class="muted">${fmtShort(h.from)}${h.to !== h.from ? ' – ' + fmtShort(h.to) : ''}</span></div>`).join('')}</section>` : ''}
-    <section class="summary"><span>${t('monthHours')}</span><b>${work * RULES.shiftHours} ${t('hour')} · ${work} ${t('workDays')}</b></section>
+    <section class="summary"><span>${t('monthHours')}</span><b>${Math.round(workMin / 60)} ${t('hour')} · ${work} ${t('workDays')}</b></section>
     </div></div>`;
 }
 
@@ -652,10 +662,12 @@ function renderSettings() {
     <section class="card stack">
       <label class="stack sm-gap"><b>${t('yourName')}</b>
         <input type="text" class="text-in" data-act="setName" value="${esc(s.name || '')}" maxlength="30" autocomplete="given-name"></label>
-      <b>${t('myGroup')}</b><span class="muted sm">${t('station')}</span>
-      <div class="grid5">${['A', 'B', 'C', 'D', 'E'].map(g => `<button type="button" class="seg-big${group() === g ? ' on' : ''}" data-act="setGroup" data-v="${g}">${g}</button>`).join('')}</div>
+      <b>${t('workplace')}</b><span class="muted sm">${esc(siteName())}</span>
+      ${group() === 'X' ? `<div class="cy-seq">${S.settings.cycle.seq.map(x => `<span class="cy-chip s-${x}">${shiftName(x)}</span>`).join('')}</div>
+        <div class="stack sm-gap">${[...new Set(S.settings.cycle.seq.filter(x => x !== 'O'))].map(x => `<span class="sm">${shiftName(x)}: ${shiftHours(x)}</span>`).join('')}</div>`
+      : `<div class="grid5">${['A', 'B', 'C', 'D', 'E'].map(g => `<button type="button" class="seg-big${group() === g ? ' on' : ''}" data-act="setGroup" data-v="${g}">${g}</button>`).join('')}</div>`}
       ${groupHistHtml()}
-      <button type="button" class="link" data-act="groupChange">🔁 ${t('groupChanged')}</button>
+      <button type="button" class="link" data-act="sysChange">🔁 ${t('sysChange')}</button>
     </section>
     <section class="card stack">
       <b>${t('leaves')}</b>
@@ -822,7 +834,7 @@ function permCheck(date, kind, a, b) {
   if (!a || (kind === 'mid' && !b) || min <= 0) return { ok: false, min, err: t('permErrInvalid') };
   /* الأوقات لازم تكون داخل الدوام */
   const sh = myShift(date), start = RULES.shifts[sh].start, end = exitRelOf(date);
-  const rel = x => start + deltaFromStart(sh, parseHM(x));
+  const rel = x => start + deltaFromStart(sh, parseHM(x), 'end');
   if (rel(a) < start || rel(a) > end || (b && (rel(b) > end || rel(b) < start))) return { ok: false, min, err: t('permErrOutside') };
   if (permsOn(date).some(p => p.kind === kind && kind !== 'mid')) return { ok: false, min, err: t('permExists') };
   if (bal.times <= 0) return { ok: false, min, err: t('permErrTimes') };
@@ -865,11 +877,11 @@ document.addEventListener('click', ev => {
   const act = el.dataset.act, v = el.dataset.v;
   switch (act) {
     case 'nav': view = v; closeSheet(); render(); window.scrollTo(0, 0); break;
-    case 'setGroup': if (S.settings.groupHist && S.settings.groupHist.length) { if (v !== group()) groupChangeSheet(v); } else { S.settings.group = v; save(); render(); } break;
+    case 'setGroup': if (S.settings.groupHist && S.settings.groupHist.length) { if (v !== group()) { cyInit(); cy.site = 'shuaiba'; cy.g = v; sysFrom = todayISO(); sysChangeSheet(); } } else { S.settings.group = v; save(); render(); } break;
     case 'obGroup': obGroup = v; render(); break;
     case 'obNext':
       if (obStep === 1) { const n = (obName || '').trim().slice(0, 30); if (!n) break; S.settings.name = n; obStep = 2; }
-      else if (obStep === 2) { if (!obGroup) break; S.settings.group = obGroup; obStep = 3; }
+      else if (obStep === 2) { if (!cy || !cyValid()) break; cyApplyNow(); obStep = 3; }
       else if (obStep === 3) obStep = 4;
       save(); render(); window.scrollTo(0, 0); break;
     case 'obSkip': if (obStep === 3) { obStep = 4; render(); } else obFinish(); break;
@@ -1018,6 +1030,17 @@ async function testPush() {
     toast(r.ok ? t('testSent') : t('pushFail'), !r.ok);
   } catch (e) { toast(t('pushFail'), true); }
 }
+/* أوقات تنبيه التواجد للأيام الجاية (للدورات المخصصة، لأن الخادم ما يعرف دورتهم) */
+function attTimesAhead(skip) {
+  const out = [], td = todayISO(), now = Date.now();
+  for (let i = -1; i < 45 && out.length < 40; i++) {
+    const d = addDays(td, i), sh = myShift(d);
+    if (!isWorkShift(sh) || skip.includes(d)) continue;
+    const at = tsOf(d, RULES.shifts[sh].start + RULES.attOffsetStart);
+    if (at > now) out.push(new Date(at).toISOString().slice(0, 16));
+  }
+  return out;
+}
 async function syncPush() {
   if (!S.push || !pushSupported() || !group()) return;
   try {
@@ -1031,7 +1054,7 @@ async function syncPush() {
     if (isWorkShift(sh) && dd.in && !dd.out && !leavePerm(date)) { const e = evalEntry(sh, dd.in); const at = tsOf(date, e.exit); if (at > Date.now()) exitAt = new Date(at).toISOString().slice(0, 16); }
     await fetch(PUSH_API + '/sync', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ subscription: sub.toJSON(), group: group(), lang: S.settings.lang, att: S.settings.notify.att, exit: S.settings.notify.exit, skip, exitAt })
+      body: JSON.stringify({ subscription: sub.toJSON(), group: group(), lang: S.settings.lang, att: S.settings.notify.att, exit: S.settings.notify.exit, skip, exitAt, attAt: group() === 'X' ? attTimesAhead(skip) : undefined })
     });
   } catch (e) { /* يعاد المحاولة عند الحفظ القادم */ }
 }
@@ -1137,7 +1160,7 @@ fetchAnnouncements();
 if (S.push) syncPush();
 cloudPrime();
 if (cloudEnabled() && (S.cloudUid || (() => { try { return localStorage.getItem('mewshift.redirect'); } catch (e) { return null; } })())) cloudInit().catch(() => {});
-setInterval(() => { tick(); }, 30000);
+setInterval(() => { if (S.settings.groupHist && S.settings.groupHist.length) applyTimes(); tick(); }, 30000);
 setInterval(updateCountdowns, 1000);
 tick();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); tick(); } });

@@ -48,6 +48,8 @@ async function init(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS ann (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, endpoint TEXT NOT NULL, payload TEXT NOT NULL, created INTEGER NOT NULL)')
   ]);
+  /* عمود أوقات التواجد للدورات المخصصة (محطات غير الشعيبة) */
+  try { await env.DB.prepare('ALTER TABLE subs ADD COLUMN att_at TEXT').run(); } catch (e) { /* موجود */ }
   ready = true;
 }
 
@@ -160,6 +162,9 @@ export async function runTick(env, nowMs) {
   }
 
   const nowIso = new Date(nowMs).toISOString().slice(0, 16);
+  /* الدورات المخصصة: التطبيق يرسل أوقات نافذة التواجد الجاية بنفسه */
+  const { results: custom } = await env.DB.prepare("SELECT endpoint, lang FROM subs WHERE grp = 'X' AND att = 1 AND instr(att_at, ?) > 0").bind(nowIso).all();
+  if (custom.length) await enqueue(env, custom, s => { const m = MSG[s.lang] || MSG.ar; return { title: m.att, body: m.attBody, tag: 'att-' + nowIso }; }, nowMs);
   const oldest = new Date(nowMs - 15 * 60000).toISOString().slice(0, 16);
   const { results: exits } = await env.DB.prepare('SELECT endpoint, lang, exit_at FROM subs WHERE exit = 1 AND exit_at IS NOT NULL AND exit_at <= ?').bind(nowIso).all();
   if (exits.length) {
@@ -210,13 +215,14 @@ export default {
         const s = b.subscription || {};
         const keys = s.keys || {};
         if (!validEndpoint(s.endpoint) || !keys.p256dh || !keys.auth || keys.p256dh.length > 200 || keys.auth.length > 100) return json({ error: 'bad subscription' }, 400, h);
-        if (!Object.prototype.hasOwnProperty.call(POS, b.group)) return json({ error: 'bad group' }, 400, h);
+        if (b.group !== 'X' && !Object.prototype.hasOwnProperty.call(POS, b.group)) return json({ error: 'bad group' }, 400, h);
+        const attAt = b.group === 'X' && Array.isArray(b.attAt) ? b.attAt.filter(x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(x)).slice(0, 60).join(',') : null;
         const skip = (Array.isArray(b.skip) ? b.skip : []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 200).join(',');
         const exitAt = typeof b.exitAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(b.exitAt) ? b.exitAt : null;
-        await env.DB.prepare(`INSERT INTO subs (endpoint, p256dh, auth, grp, lang, att, exit, skip, exit_at, updated)
-          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-          ON CONFLICT(endpoint) DO UPDATE SET p256dh = ?2, auth = ?3, grp = ?4, lang = ?5, att = ?6, exit = ?7, skip = ?8, exit_at = ?9, updated = ?10`)
-          .bind(s.endpoint, keys.p256dh, keys.auth, b.group, b.lang === 'en' ? 'en' : 'ar', b.att ? 1 : 0, b.exit ? 1 : 0, skip, exitAt, new Date().toISOString())
+        await env.DB.prepare(`INSERT INTO subs (endpoint, p256dh, auth, grp, lang, att, exit, skip, exit_at, updated, att_at)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+          ON CONFLICT(endpoint) DO UPDATE SET p256dh = ?2, auth = ?3, grp = ?4, lang = ?5, att = ?6, exit = ?7, skip = ?8, exit_at = ?9, updated = ?10, att_at = ?11`)
+          .bind(s.endpoint, keys.p256dh, keys.auth, b.group, b.lang === 'en' ? 'en' : 'ar', b.att ? 1 : 0, b.exit ? 1 : 0, skip, exitAt, new Date().toISOString(), attAt)
           .run();
         return json({ ok: true }, 200, h);
       }
