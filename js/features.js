@@ -281,7 +281,7 @@ async function drawSummary(ym) {
   x.fillStyle = '#FFFFFF'; x.font = F(700, 104);
   x.fillText(S.settings.name || 'MEW Shift', W / 2, 350);
   x.fillStyle = '#C9D6EE'; x.font = F(400, 40);
-  x.fillText(group() === 'X' ? siteName() : `${t('group')} ${group()} · ${t('station')}`, W / 2, 425);
+  x.fillText(group() === 'X' ? `${groupLetter() ? t('group') + ' ' + groupLetter() + ' · ' : ''}${siteName()}` : `${t('group')} ${group()} · ${t('station')}`, W / 2, 425);
   // البطاقات
   const tiles = [
     [String(m.st.hours), t('workHours')],

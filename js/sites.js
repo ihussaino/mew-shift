@@ -25,6 +25,8 @@ function applyTimes() {
 }
 function isCustom() { return group() === 'X'; }
 function siteName() { return isCustom() ? siteLabel(S.settings.site) : t('station'); }
+/* حرف المجموعة للعرض (في المحطات الثانية ما يأثر على الجدول، الجدول من «شنو شفتك اليوم») */
+function groupLetter() { return isCustom() ? ((S.settings.cycle && S.settings.cycle.letter) || '') : group(); }
 
 /* ---------- محرر الجهة والدورة (يُستخدم في الترحيب والإعدادات) ---------- */
 let cy = null;
@@ -38,8 +40,8 @@ function cyInit(useEntry) {
   if (e.g === 'X' && e.cyc) {
     const n = e.cyc.seq.length, pos = (((diffDays(td, e.cyc.anchor)) % n) + n) % n;
     const known = SITES.includes(e.site);
-    cy = { site: known ? e.site : 'other', name: known ? '' : (e.site || ''), g: null, seq: e.cyc.seq.slice(), preset: cyPresetOf(e.cyc.seq), more: cyPresetOf(e.cyc.seq) !== 'p32' || !!(e.cyc.times && JSON.stringify(e.cyc.times) !== JSON.stringify({ M: [SHIFT_DEFAULTS.M.start, SHIFT_DEFAULTS.M.end], A: [SHIFT_DEFAULTS.A.start, SHIFT_DEFAULTS.A.end], N: [SHIFT_DEFAULTS.N.start, SHIFT_DEFAULTS.N.end] })), pos, times: JSON.parse(JSON.stringify(e.cyc.times || {})) };
-  } else cy = { site: 'shuaiba', name: '', g: e.g || null, seq: CYCLE_PRESETS.p32.seq.slice(), preset: 'p32', more: false, pos: null, times: {} };
+    cy = { site: known ? e.site : 'other', name: known ? '' : (e.site || ''), g: null, letter: e.cyc.letter || null, seq: e.cyc.seq.slice(), preset: cyPresetOf(e.cyc.seq), more: cyPresetOf(e.cyc.seq) !== 'p32' || !!(e.cyc.times && JSON.stringify(e.cyc.times) !== JSON.stringify({ M: [SHIFT_DEFAULTS.M.start, SHIFT_DEFAULTS.M.end], A: [SHIFT_DEFAULTS.A.start, SHIFT_DEFAULTS.A.end], N: [SHIFT_DEFAULTS.N.start, SHIFT_DEFAULTS.N.end] })), pos, times: JSON.parse(JSON.stringify(e.cyc.times || {})) };
+  } else cy = { site: 'shuaiba', name: '', g: e.g || null, letter: null, seq: CYCLE_PRESETS.p32.seq.slice(), preset: 'p32', more: false, pos: null, times: {} };
 }
 function cyTimeOf(code) {
   const v = cy.times[code];
@@ -47,13 +49,13 @@ function cyTimeOf(code) {
 }
 function cyValid() {
   if (cy.site === 'shuaiba') return !!cy.g;
-  return (cy.site !== 'other' || !!cy.name.trim()) && cy.seq.some(s => s !== 'O') && cy.pos != null && cy.pos < cy.seq.length;
+  return (cy.site !== 'other' || !!cy.name.trim()) && !!cy.letter && cy.seq.some(s => s !== 'O') && cy.pos != null && cy.pos < cy.seq.length;
 }
 function cyResult(refDate) {
   if (cy.site === 'shuaiba') return { g: cy.g, cyc: null, site: '' };
   const times = {};
   [...new Set(cy.seq.filter(s => s !== 'O'))].forEach(k => { const x = cyTimeOf(k); times[k] = [x.start, x.end]; });
-  return { g: 'X', cyc: { seq: cy.seq.slice(), anchor: addDays(refDate || todayISO(), -cy.pos), times }, site: cy.site === 'other' ? cy.name.trim().slice(0, 40) : cy.site };
+  return { g: 'X', cyc: { letter: cy.letter, seq: cy.seq.slice(), anchor: addDays(refDate || todayISO(), -cy.pos), times }, site: cy.site === 'other' ? cy.name.trim().slice(0, 40) : cy.site };
 }
 function cyShiftAt(i) { return cy.seq[((i % cy.seq.length) + cy.seq.length) % cy.seq.length]; }
 function cyLabel(i) {
@@ -88,7 +90,9 @@ function cycleEditor() {
     ${codes.map(c => { const x = cyTimeOf(c); return `<div class="row-between cy-time"><span class="cy-chip s-${c}">${shiftName(c)}</span>
       <span class="cy-time-in"><input type="time" class="time" data-act="cyTime" data-code="${c}" data-k="0" value="${hmOf(x.start)}"> → <input type="time" class="time" data-act="cyTime" data-code="${c}" data-k="1" value="${hmOf(x.end)}"></span></div>`; }).join('')}
     <span class="muted sm">${t('cyTimesHint')}</span></details>` : '';
-  const nameIn = cy.site === 'other' ? `<label class="stack sm-gap"><b>${t('siteName')}</b><input type="text" class="text-in" data-act="cyName" value="${esc(cy.name)}" maxlength="40" placeholder="${t('siteNamePh')}"></label>` : '';
+  const letters = `<b>${t('obGroupQ')}</b><div class="grid5">${['A', 'B', 'C', 'D', 'E'].map(g => `<button type="button" class="seg-big ob-group${cy.letter === g ? ' on' : ''}" data-act="cyLetter" data-v="${g}" aria-pressed="${cy.letter === g}">${g}</button>`).join('')}</div>`;
+  const nameIn0 = cy.site === 'other' ? `<label class="stack sm-gap"><b>${t('siteName')}</b><input type="text" class="text-in" data-act="cyName" value="${esc(cy.name)}" maxlength="40" placeholder="${t('siteNamePh')}"></label>` : '';
+  const nameIn = nameIn0 + letters;
   /* الأغلب 3 دوام + 2 راحة: سؤال واحد بس، وباقي الأنظمة تحت "نظامي مختلف؟" */
   if (!cy.more) return html + `${nameIn}${posPick}<button type="button" class="link center" data-act="cyMore" data-v="1">${t('cyMore')}</button>`;
   return html + `${nameIn}
@@ -99,6 +103,7 @@ function cycleEditor() {
 function cyRefresh() { if (cyHost === 'sheet') sysChangeSheet(); else render(); }
 let cyHost = 'ob';
 FEATURE_ACTIONS.cySite = v => { cy.site = v; cyRefresh(); };
+FEATURE_ACTIONS.cyLetter = v => { cy.letter = v; cyRefresh(); };
 FEATURE_ACTIONS.cyMore = v => {
   cy.more = v === '1';
   if (!cy.more) { cy.preset = 'p32'; cy.seq = CYCLE_PRESETS.p32.seq.slice(); cy.times = {}; cy.pos = null; }

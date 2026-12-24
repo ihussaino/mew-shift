@@ -287,7 +287,7 @@ function renderNav() {
 }
 
 function groupChip() {
-  const label = group() === 'X' ? esc(siteLabel(S.settings.site).slice(0, 20)) : `${t('group')} ${esc(group() || '?')}`;
+  const label = group() === 'X' ? `${groupLetter() ? t('group') + ' ' + groupLetter() + ' · ' : ''}${esc(siteLabel(S.settings.site).replace(/^محطة\s+/, '').slice(0, 18))}` : `${t('group')} ${esc(group() || '?')}`;
   return `<button type="button" class="chip-primary" data-act="nav" data-v="settings">${label}</button>`;
 }
 
@@ -662,7 +662,7 @@ function renderSettings() {
     <section class="card stack">
       <label class="stack sm-gap"><b>${t('yourName')}</b>
         <input type="text" class="text-in" data-act="setName" value="${esc(s.name || '')}" maxlength="30" autocomplete="given-name"></label>
-      <b>${t('workplace')}</b><span class="muted sm">${esc(siteName())}</span>
+      <b>${t('workplace')}</b><span class="muted sm">${esc(siteName())}${group() === 'X' && groupLetter() ? ` · ${t('group')} ${groupLetter()}` : ''}</span>
       ${group() === 'X' ? `<div class="cy-seq">${S.settings.cycle.seq.map(x => `<span class="cy-chip s-${x}">${shiftName(x)}</span>`).join('')}</div>
         <div class="stack sm-gap">${[...new Set(S.settings.cycle.seq.filter(x => x !== 'O'))].map(x => `<span class="sm">${shiftName(x)}: ${shiftHours(x)}</span>`).join('')}</div>`
       : `<div class="grid5">${['A', 'B', 'C', 'D', 'E'].map(g => `<button type="button" class="seg-big${group() === g ? ' on' : ''}" data-act="setGroup" data-v="${g}">${g}</button>`).join('')}</div>`}
