@@ -50,7 +50,7 @@ async function cloudInit() {
 }
 
 /* ---------- الحالة القابلة للمزامنة ---------- */
-const PROFILE_KEYS = ['name', 'group', 'groupHist', 'cycle', 'site', 'grade', 'annualBase', 'annualBaseDate'];
+const PROFILE_KEYS = ['name', 'group', 'groupHist', 'grade', 'annualBase', 'annualBaseDate'];
 function profileOf() { const p = {}; PROFILE_KEYS.forEach(k => { p[k] = S.settings[k] == null ? null : S.settings[k]; }); return p; }
 function localSyncable() {
   return JSON.parse(JSON.stringify({ profile: Object.assign(profileOf(), { u: S.profileU || 0 }), days: S.days, perms: S.perms, leaves: S.leaves, tomb: S.tomb || {} }));
@@ -83,7 +83,6 @@ function mergeState(a, b) {
 function writeLocal(st) {
   PROFILE_KEYS.forEach(k => { if (st.profile && k in st.profile) S.settings[k] = st.profile[k]; });
   S.profileU = st.profile ? st.profile.u || 0 : 0;
-  if (typeof applyTimes === 'function') applyTimes();
   S.days = st.days || {}; S.perms = st.perms || []; S.leaves = st.leaves || []; S.tomb = st.tomb || {};
   cloudPrime();
 }

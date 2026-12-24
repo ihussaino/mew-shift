@@ -172,11 +172,7 @@ FEATURE_ACTIONS.smartAdd = v => {
    ٢. رابط مشاركة الجدول (عرض فقط، بدون أي بيانات شخصية)
    ========================================================= */
 FEATURE_ACTIONS.shareSchedule = async () => {
-  let url = `${location.origin}/?view=${group()}&n=${encodeURIComponent(S.settings.name || '')}`;
-  if (group() === 'X') {
-    const c = S.settings.cycle;
-    url += `&c=${c.seq.join('')}&a=${c.anchor}&t=${Object.entries(c.times || {}).map(([k, v]) => `${k}${v[0]}-${v[1]}`).join('.')}&s=${encodeURIComponent(S.settings.site || '')}`;
-  }
+  const url = `${location.origin}/?view=${group()}&n=${encodeURIComponent(S.settings.name || '')}`;
   const title = `${t('scheduleOf')} ${S.settings.name || ''}`.trim();
   try {
     if (navigator.share) { await navigator.share({ title, text: t('shareText'), url }); return; }
@@ -188,16 +184,7 @@ let sharedMonth = null;
 function sharedView() {
   if (QS.has('admin')) { renderAdmin(); return true; }
   const g = (QS.get('view') || '').toUpperCase();
-  if (!['A', 'B', 'C', 'D', 'E', 'X'].includes(g)) return false;
-  let sv = d => shiftOf(g, d), label = `${t('group')} ${g}`, codes = ['M', 'A', 'N'];
-  if (g === 'X') {
-    const seq = (QS.get('c') || '').toUpperCase().split('').filter(x => CY_CODES.includes(x)).slice(0, 28), anchor = QS.get('a') || '';
-    if (!seq.length || !/^\d{4}-\d{2}-\d{2}$/.test(anchor)) return false;
-    (QS.get('t') || '').split('.').forEach(p => { const m = p.match(/^([A-Z])(\d+)-(\d+)$/); if (m && RULES.shifts[m[1]]) RULES.shifts[m[1]] = { start: +m[2], end: +m[3] }; });
-    sv = d => cycShift({ seq, anchor }, d);
-    codes = [...new Set(seq.filter(x => x !== 'O'))];
-    label = esc((QS.get('s') || t('otherSite')).slice(0, 40));
-  }
+  if (!['A', 'B', 'C', 'D', 'E'].includes(g)) return false;
   applyTheme();
   document.documentElement.lang = S.settings.lang;
   document.documentElement.dir = S.settings.lang === 'ar' ? 'rtl' : 'ltr';
@@ -210,18 +197,18 @@ function sharedView() {
   let cells = '';
   for (let i = 0; i < weekday(first); i++) cells += '<div></div>';
   for (let d = first; d <= last; d = addDays(d, 1)) {
-    const s = sv(d), h = holidayOn(d);
+    const s = shiftOf(g, d), h = holidayOn(d);
     const cls = ['cell', 's-' + s];
     if (h && !isWorkShift(s)) cls.push('hol-full'); else if (h) cls.push('has-hol');
     if (d === td) cls.push('today');
     cells += `<div class="${cls.join(' ')}" aria-label="${fmtDate(d)} ${shiftName(s)}"><span>${Number(d.slice(8))}</span></div>`;
   }
   const next = [0, 1, 2, 3, 4, 5, 6].map(i => {
-    const d = addDays(td, i), s = sv(d), h = holidayOn(d);
+    const d = addDays(td, i), s = shiftOf(g, d), h = holidayOn(d);
     return `<div class="share-row"><span>${i === 0 ? t('today') : i === 1 ? t('tomorrow') : dayName(d)} <span class="muted sm">${fmtShort(d)}</span></span><span class="pill s-${s}${h ? ' has-hol' : ''}">${shiftName(s)}${isWorkShift(s) ? ' · ' + shiftHours(s) : ''}</span></div>`;
   }).join('');
   document.getElementById('app').innerHTML = `
-    <header class="top"><div><div class="muted">${t('sharedSchedule')}</div><h1>${name ? `${t('scheduleOf')} ${esc(name)}` : label}</h1></div><span class="chip-primary">${label}</span></header>
+    <header class="top"><div><div class="muted">${t('sharedSchedule')}</div><h1>${name ? `${t('scheduleOf')} ${esc(name)}` : `${t('group')} ${g}`}</h1></div><span class="chip-primary">${t('group')} ${g}</span></header>
     <div class="cols"><div class="col">
       <section class="card stack">${next}</section>
     </div><div class="col">
@@ -231,7 +218,7 @@ function sharedView() {
         <button type="button" class="icon-btn" data-act="sharedMonth" data-v="1" aria-label="${t('nextMonth')}">${S.settings.lang === 'ar' ? ICONS.left : ICONS.right}</button>
       </div>
       <section class="card cal"><div class="cal-grid head">${t('weekdaysShort').split(',').map(w => `<span>${w}</span>`).join('')}</div><div class="cal-grid">${cells}</div></section>
-      <div class="legend">${codes.map(x => `<span><i class="sw s-${x}"></i>${t('shift_' + x)}</span>`).join('')}<span><i class="sw s-O"></i>${t('shift_O')}</span><span><i class="sw hol"></i>${t('holiday')}</span></div>
+      <div class="legend"><span><i class="sw s-M"></i>${t('shift_M')}</span><span><i class="sw s-A"></i>${t('shift_A')}</span><span><i class="sw s-N"></i>${t('shift_N')}</span><span><i class="sw s-O"></i>${t('shift_O')}</span><span><i class="sw hol"></i>${t('holiday')}</span></div>
     </div></div>
     <a class="btn primary share-cta" href="/">${t('getApp')}</a>
     <p class="muted sm center">MEW Shift · ${t('station')}</p>`;
@@ -281,7 +268,7 @@ async function drawSummary(ym) {
   x.fillStyle = '#FFFFFF'; x.font = F(700, 104);
   x.fillText(S.settings.name || 'MEW Shift', W / 2, 350);
   x.fillStyle = '#C9D6EE'; x.font = F(400, 40);
-  x.fillText(group() === 'X' ? siteName() : `${t('group')} ${group()} · ${t('station')}`, W / 2, 425);
+  x.fillText(`${t('group')} ${group()} · ${t('station')}`, W / 2, 425);
   // البطاقات
   const tiles = [
     [String(m.st.hours), t('workHours')],
@@ -453,7 +440,7 @@ function importSheet() {
 FEATURE_ACTIONS.importCancel = () => { importData = null; history.replaceState(null, '', location.pathname); closeSheet(); };
 FEATURE_ACTIONS.importDo = () => {
   const x = importData; if (!x) return;
-  if (x.groupHist && x.groupHist.length) { S.settings.groupHist = x.groupHist; S.settings.group = group(); applyTimes(); }
+  if (x.groupHist && x.groupHist.length) { S.settings.groupHist = x.groupHist; S.settings.group = group(); }
   if (x.settings) ['grade', 'annualBase', 'annualBaseDate'].forEach(k => { if (x.settings[k] != null) S.settings[k] = x.settings[k]; });
   Object.entries(x.days || {}).forEach(([d, v]) => {
     const o = S.days[d] || {};
@@ -496,11 +483,10 @@ window.addEventListener('hashchange', checkImport);
 function groupHistHtml() {
   const h = S.settings.groupHist;
   if (!h || h.length < 2) return '';
-  const nm = e => e.g === 'X' ? esc(e.site || t('otherSite')) : e.g;
   return `<ul class="group-hist muted sm">${h.map((e, i) => {
     const to = h[i + 1] ? addDays(h[i + 1].from, -1) : null;
     const span = i === 0 ? `${t('until')} ${fmtShort(to)} ${to.slice(0, 4)}` : to ? `${fmtShort(e.from)} – ${fmtShort(to)} ${to.slice(0, 4)}` : `${t('since')} ${fmtShort(e.from)} ${e.from.slice(0, 4)}`;
-    return `<li><b>${nm(e)}</b> · ${span}${i > 0 ? ` <button type="button" class="link sm" data-act="groupHistDel" data-v="${i}" aria-label="${t('delete')}">✕</button>` : ''}</li>`;
+    return `<li><b>${e.g}</b> · ${span}${i > 0 ? ` <button type="button" class="link sm" data-act="groupHistDel" data-v="${i}" aria-label="${t('delete')}">✕</button>` : ''}</li>`;
   }).join('')}</ul>`;
 }
 let gcPick = null;
@@ -533,10 +519,8 @@ FEATURE_SUBMIT.groupChange = (f, fd) => {
 };
 FEATURE_ACTIONS.groupHistDel = v => {
   const h = (S.settings.groupHist || []).slice(); h.splice(Number(v), 1);
-  const hh = h.filter((e, i) => i === 0 || !sameSys(e, h[i - 1]));
-  S.settings.groupHist = hh.length > 1 ? hh : [];
-  const cur = hh.length ? (hh.length > 1 ? sysAt(todayISO()) : hh[0]) : sysAt(todayISO());
-  S.settings.group = cur.g;
-  if (cur.g === 'X') { S.settings.cycle = cur.cyc; S.settings.site = cur.site || ''; } else { delete S.settings.cycle; S.settings.site = ''; }
-  applyTimes(); save(); render();
+  S.settings.groupHist = h.filter((e, i) => i === 0 || e.g !== h[i - 1].g);
+  if (S.settings.groupHist.length < 2) { S.settings.group = S.settings.groupHist[0] ? S.settings.groupHist[0].g : S.settings.group; S.settings.groupHist = []; }
+  else S.settings.group = group();
+  save(); render();
 };
